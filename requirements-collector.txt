@@ -1,0 +1,2 @@
+# Yalnızca collector makinesinde gerekir; PortAtlas sunucusu bu paketi kullanmaz.
+pysnmp==7.1.34

@@ -13,7 +13,7 @@ globalThis.location={hash:''};
 // Aynı ekranlar iki dilde de çalıştırılır; yerel tercih kontrollü biçimde taklit edilir.
 const language=process.argv[3]||'tr';
 globalThis.localStorage={getItem:()=>language};
-const {setSession}=await import(pathToFileURL(`${process.cwd()}/frontend/js/api.js`).href+'?v=i18n-1');
+const {setSession}=await import(pathToFileURL(`${process.cwd()}/frontend/js/api.js`).href+'?v=discovery-1');
 const {renderOt}=await import(pathToFileURL(`${process.cwd()}/frontend/js/ot.js`));
 setSession({id:1,role:'manager',csrf_token:'test'});
 // Bütün OT görünümlerinde başlık, biçimlendirme ve hedef farkı düğmeleri denetlenir.

@@ -1,0 +1,6 @@
+/* Keşif ekranı: uyuşmazlık türü rozetleri, karar özeti ve pasaporttaki son görülme satırı. */
+.badge.unknown_device,.badge.link_down{background:#fbefeb;color:#9b4b32}.badge.moved,.badge.unrecorded{background:#fbf4e8;color:#826023}.badge.accepted{background:#eaf4ef;color:#3e705e}.badge.dismissed{background:#f0f4f5;color:#536c75}
+td.wrap{white-space:normal;min-width:220px;font-size:11px;color:#55707a}
+.discovery-summary{background:#f4f8f8;border:1px solid #dfe8e8;border-radius:6px;padding:14px 16px;font-size:12px;line-height:1.7}.discovery-summary p+p{margin-top:6px}
+.sighting{margin:0;padding:9px 18px;font-size:10px;color:#5d7780;background:#f8fbfb;border-bottom:1px solid #e6eded}
+@media(max-width:700px){.sighting{font-size:11px;padding:9px 13px}td.wrap{min-width:160px}}

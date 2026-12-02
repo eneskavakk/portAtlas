@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from backend.api.routes import router
 from backend.api.ot_routes import router as ot_router
+from backend.api.discovery_routes import router as discovery_router
 from backend.db.database import ROOT, initialize
 from backend.errors import DomainError
 from backend.security import hash_password
@@ -26,7 +27,7 @@ def create_app(db_path=None):
         initialize(path)
         yield
 
-    app=FastAPI(title="PortAtlas API",version="0.2.0",lifespan=lifespan)
+    app=FastAPI(title="PortAtlas API",version="0.3.0",lifespan=lifespan)
     app.state.db_path=path
     app.state.secure_cookie=os.getenv("PORTATLAS_SECURE_COOKIE", "false").lower()=="true"
     app.state.dummy_hash=hash_password("not-a-user-password")
@@ -72,9 +73,10 @@ def create_app(db_path=None):
         logging.exception("Database error, request %s",getattr(request.state,"request_id",""))
         return error(request,"İşlem tamamlanamadı.",500,"database_error")
 
-    # Çekirdek ve OT uçları aynı uygulamada çalışır; /static yalnızca frontend dosyalarını servis eder.
+    # Çekirdek, OT ve keşif uçları aynı uygulamada çalışır; /static yalnızca frontend dosyalarını servis eder.
     app.include_router(router)
     app.include_router(ot_router)
+    app.include_router(discovery_router)
     app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
     # Vanilla JavaScript arayüzünün giriş HTML dosyasını sunar.

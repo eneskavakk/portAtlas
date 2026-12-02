@@ -10,14 +10,14 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-45%20passing-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-66%20passing-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
 
 Fikir basit: OT güvenliği, envanteri bilmeden yapılamaz. Hangi PLC'nin hangi portta olduğu, o bağlantıyı kimin ne zaman neden değiştirdiği ve cihazın hangi güvenlik bölgesinde durduğu ayrı Excel dosyalarında değil, tek bir doğrulanabilir kayıtta durur.
 
-> **Durum:** v0.2.0, yerel demo. Gerçek sahada kullanıma hazır bir pilot değildir. Bir IEC 62443 uygunluk aracı da değildir (bkz. [Kapsam sınırları](#kapsam-sınırları)).
+> **Durum:** v0.3.0, yerel demo. Gerçek sahada kullanıma hazır bir pilot değildir. Bir IEC 62443 uygunluk aracı da değildir (bkz. [Kapsam sınırları](#kapsam-sınırları)).
 
 ---
 
@@ -25,6 +25,7 @@ Fikir basit: OT güvenliği, envanteri bilmeden yapılamaz. Hangi PLC'nin hangi 
 
 - [OT güvenlik modülü](#ot-güvenlik-modülü)
 - [Fiziksel bağlantı ve arıza modülü](#fiziksel-bağlantı-ve-arıza-modülü)
+- [Keşif ve mutabakat](#keşif-ve-mutabakat)
 - [Güvenlik tasarımı](#güvenlik-tasarımı)
 - [Mimari](#mimari)
 - [Kurulum](#kurulum)
@@ -139,6 +140,8 @@ Tüm uçlar `/api/ot` altındadır ve `/docs` (OpenAPI) üzerinden denenebilir.
 | `POST /findings` · `PATCH /findings/{id}/plan` · `POST /findings/{id}/actions` | Bulgu, plan ve aksiyonlar |
 | `GET /history` | OT denetim geçmişi |
 
+Keşif uçları `/api/discovery` altındadır: `GET /overview`, `POST /tokens` · `POST /tokens/{id}/revoke`, `POST /runs` (yalnızca collector token'ı), `GET /items/{id}` · `POST /items/{id}/decision`.
+
 Yeni tablolar `002_ot_security.sql` ve `003_finding_target_links.sql` göçleriyle eklenir. Mevcut cihaz ve bağlantı verileri sıfırlanmaz.
 
 ---
@@ -155,6 +158,52 @@ OT kayıtlarının dayandığı envanter katmanı:
 - Dashboard (yerel Chart.js), CSV raporu ve yazdırma görünümü.
 
 Bütünlük kuralları SQLite katmanında zorlanır: bir kablo ucu aynı anda yalnızca tek aktif bağlantıya ait olabilir (kısmi unique index), eşzamanlı iki isteğin aynı hedef porta yazması durumunda biri başarılı, diğeri çakışma alır.
+
+---
+
+## Keşif ve mutabakat
+
+Kayıtlar, yönetilebilir switch'lerden okunan verilerle düzenli olarak karşılaştırılır. Amaç elle tutulan envanteri kendini doğrulayan envantere dönüştürmek; bunu yaparken üretim ağını riske atmamaktır.
+
+**Neden aktif tarama yok?** Eski PLC, HMI ve robot kontrolcülerinin ağ yığınları beklenmedik paketlerde donabilir; kontrol trafiği zamanlamaya duyarlıdır ve OT'de bir hatanın sonucu hat duruşudur. Bu yüzden collector **yalnızca switch'lerle** konuşur (SNMPv3 authPriv, salt-okunur GET/BULK). Uç cihazlara hiçbir paket gönderilmez; port veya zafiyet taraması yapılmaz.
+
+```mermaid
+flowchart LR
+  SW["Switch'ler<br/>MAC tablosu, LLDP,<br/>port durumu, ARP"] -- "SNMPv3 salt-okunur" --> COL["Collector<br/>(OT ağında)"]
+  COL -- "HTTPS + Bearer token" --> OBS[("Gözlemler<br/>ayrı tablolar")]
+  OBS --> REC["Uyuşmazlık kuyruğu"]
+  REC -- "gerekçeli karar" --> REG[("Yetkili kayıt")]
+```
+
+| Uyuşmazlık | Koşul | Kabul edilirse |
+| --- | --- | --- |
+| Yer değişmiş | Bağlı arayüzün MAC'i kayıttakinden farklı portta görüldü | Aynı kabloyla port taşıma |
+| Kayıtsız bağlantı | Kayıtlı arayüz görüldü, aktif bağlantısı yok | Seçilen kabloyla bağlantı kurma |
+| Tanımsız cihaz | Erişim portunda hiçbir kayda ait olmayan MAC | Var olan veya yeni makineye arayüz + bağlantı |
+| Kopuk bağlantı | Aktif bağlantının portu kapalı | Bağlantıyı sonlandırma |
+
+Tasarım kararları:
+
+- **Keşif kaydı değiştirmez, öneri üretir.** Kabul veya reddi yalnızca IT/OT sorumlusu verir; gerekçe zorunludur.
+- **Kabul, normal iş kurallarından geçer.** Port uygunluğu, kablo kullanımı ve sürüm kontrolleri aynıdır; başarısız kabul hiçbir kaydı yarım değiştirmez. Taşıma, bağlantı geçmişinde kalem numarasıyla görünür ve OT02/OT06'yı yeniden incelemeye düşürür.
+- **Niyet alanları insanda kalır.** Varlık kodu, konum, kablo, zone ve kritiklik otomatik yazılmaz. Gözlenen IP ve son görülme yeri pasaportta ayrıca "son görülme (keşif)" olarak gösterilir.
+- **Koşul ortadan kalksa da kalem kapanmaz.** Kısa süre takılıp çıkarılan bir cihaz iz bırakır; kalem "artık görülmüyor" olarak işaretlenir.
+- **Uplink'ler alarm üretmez.** Collector'da uplink işaretli ya da dörtten fazla MAC görülen portlar tekil cihaz kontrolüne girmez.
+- **Boş görüntü reddedilir.** Yanıt vermeyen switch'in boş verisi, açık kalemleri "düzelmiş" gibi gösteremez.
+- **Collector kimliği oturumdan ayrıdır.** Token yalnızca gözlem gönderebilir, düz değeri bir kez gösterilir, veritabanında SHA-256 özeti tutulur ve iptal edilebilir.
+
+**Collector'ı çalıştırma** (collector makinesinde):
+
+```bash
+python -m pip install -r requirements-collector.txt
+cp collector/collector.example.json collector.json   # switch adresleri, SNMPv3 kullanıcıları, uplink portları
+export PORTATLAS_COLLECTOR_TOKEN=...                 # Keşif ekranında oluşturulan anahtar
+export SW_HAT2_AUTH_KEY=... SW_HAT2_PRIV_KEY=...     # SNMPv3 anahtarları yapılandırmaya yazılmaz
+python -m collector.portatlas_collector --config collector.json --dry-run   # önce göndermeden bakın
+python -m collector.portatlas_collector --config collector.json             # cron ile periyodik çalıştırılabilir
+```
+
+Port numarası varsayılan olarak bridge port numarasıdır; farklı numaralandıran switch'ler için `port_mode: "if_name"` veya `port_map` kullanılır. Gerçek switch olmadan denemek için `--from-file collector/samples/sw-hat2-01.json` hazır bir görüntü gönderir.
 
 ---
 
@@ -240,6 +289,12 @@ python -m scripts.manage create-admin
 python -m scripts.manage ot-demo
 ```
 
+**Keşif örnek verisi** (örnek switch görüntüsünü işler, uyuşmazlık kuyruğunu doldurur; yetkili kayıtları değiştirmez):
+
+```bash
+python -m scripts.manage discovery-demo
+```
+
 **Yapılandırma**
 
 | Değişken | Varsayılan | Anlamı |
@@ -263,7 +318,7 @@ python -m scripts.manage ot-demo
 ## Testler
 
 ```bash
-python -m pytest -q                              # 45 test (çekirdek + OT)
+python -m pytest -q                              # 66 test (çekirdek + OT + keşif)
 node --test tests/frontend_i18n.test.mjs         # TR/EN çeviri tutarlılığı
 ```
 
@@ -276,6 +331,8 @@ Testler her seferinde yeni geçici SQLite veritabanı kullanır. OT testleri şu
 - mükerrer ve yanlış kapsamlı bulgu engeli; kanıt zorunluluğu; **yüksek öncelikte farklı doğrulayıcı kuralı**
 - eski veritabanının veri kaybı olmadan yükseltilmesi
 
+Keşif testleri şunları doğrular: gözlem alımının kayıtları değiştirmemesi; dört uyuşmazlık türü; uplink portunun alarm üretmemesi; tekrar eden taramada mükerrer kalem açılmaması; boş ve kısmi görüntünün kalemleri temizlememesi; token güvenliği ve iptali; teknisyen yetki sınırı; kabulün bağlantı kurallarından geçmesi ve başarısız kabulün hiçbir şeyi değiştirmemesi; collector'ın SNMP tablolarını ayrıştırması.
+
 Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve role göre düğme görünürlüğü Node ile doğrulanır. Bu, tarayıcıda görsel/etkileşim kabulü yerine geçmez.
 
 ---
@@ -284,17 +341,18 @@ Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve rol
 
 ```
 backend/
-  api/            routes.py (çekirdek), ot_routes.py (OT)
-  services/       connections.py, queries.py, ot.py (iş kuralları)
-  db/             database.py, migrations/001–003 (SQL)
-  schemas.py, ot_schemas.py, security.py, errors.py, main.py
+  api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif)
+  services/       connections.py, queries.py, ot.py, discovery.py (iş kuralları)
+  db/             database.py, migrations/001–004 (SQL)
+  schemas.py, ot_schemas.py, discovery_schemas.py, security.py, errors.py, main.py
+collector/        portatlas_collector.py (SNMPv3 collector), örnek yapılandırma ve görüntü
 frontend/
   index.html
-  js/             app.js, ot.js, api.js, ui.js, i18n.js, translations.js
-  css/            tokens.css, app.css, ot.css
+  js/             app.js, ot.js, discovery.js, api.js, ui.js, i18n.js, translations.js
+  css/            tokens.css, app.css, ot.css, discovery.css
   vendor/         Chart.js 4.6.1 (lisansıyla)
-scripts/          manage.py (init, demo, ot-demo, create-admin, backup), seed_ot.py
-tests/            test_core.py, test_ot.py, Node testleri
+scripts/          manage.py (init, demo, ot-demo, discovery-demo, create-admin, backup), seed_ot.py
+tests/            test_core.py, test_ot.py, test_discovery.py, Node testleri
 ```
 
 ---
@@ -311,7 +369,8 @@ Bu proje dürüst olmayı hedefler; yapmadıkları:
 
 - **Standart uygunluğu kararı vermez.** SL değerlerini insan girer ve onaylar. Uygulama sertifikasyon sonucu veya uyum yüzdesi üretmez.
 - **Otomatik risk → SL üretimi yoktur.**
-- **Canlı ağ taraması, firewall kuralı uygulama veya cihaz yapılandırması yoktur.** Conduit kaydı gerçek bir bağlantı veya uygulanmış kural iddiası değildir.
+- **Uç cihazlara ağ taraması, firewall kuralı uygulama veya cihaz yapılandırması yoktur.** Keşif yalnızca switch'lerden salt-okunur veri okur. Conduit kaydı gerçek bir bağlantı veya uygulanmış kural iddiası değildir.
+- **Keşif, gerçek bir switch üzerinde henüz denenmedi.** SNMP ayrıştırması kayıtlı tablo verisiyle test edildi; farklı üreticilerde port numaralandırması `port_map` ile ayarlanmalıdır. Kapalı ama bağlı görünen cihazlarda MAC tablosunun yaşlanması bu sürümde kalem açmaz.
 - SL-C (ürün kapasitesi) tutulmaz.
 - Henüz yok: kontrollü toplu CSV aktarımı, dosya/fotoğraf kanıtı yükleme, kontrol şablonu düzenleme, gelişmiş kullanıcı yönetimi, parola yenileme, risk kayıtları ve kanıt matrisi.
 - Yeni OT ekranlarının tarayıcı görsel kabulü ve gerçek saha pilotu yapılmamıştır.

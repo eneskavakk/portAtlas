@@ -1,0 +1,21 @@
+{
+  "switch_asset_code": "SW-HAT2-01",
+  "source": "file",
+  "collected_at": "2026-11-27T09:00:00+00:00",
+  "ports": [
+    {"number": 1, "oper_status": "up", "uplink": true},
+    {"number": 2, "oper_status": "down"}, {"number": 3, "oper_status": "down"}, {"number": 4, "oper_status": "down"},
+    {"number": 5, "oper_status": "down"}, {"number": 6, "oper_status": "down"}, {"number": 7, "oper_status": "up"},
+    {"number": 8, "oper_status": "down"}, {"number": 9, "oper_status": "up"}, {"number": 10, "oper_status": "down"},
+    {"number": 11, "oper_status": "down"}, {"number": 12, "oper_status": "down"}, {"number": 13, "oper_status": "down"},
+    {"number": 14, "oper_status": "down"}, {"number": 15, "oper_status": "down"}, {"number": 16, "oper_status": "up"},
+    {"number": 17, "oper_status": "down"}, {"number": 18, "oper_status": "down"}, {"number": 19, "oper_status": "down"},
+    {"number": 20, "oper_status": "down"}, {"number": 21, "oper_status": "down"}, {"number": 22, "oper_status": "down"},
+    {"number": 23, "oper_status": "down"}, {"number": 24, "oper_status": "down"}
+  ],
+  "endpoints": [
+    {"port": 7, "mac": "00:1B:44:11:3A:01", "ip": "192.168.20.41", "lldp_name": ""},
+    {"port": 16, "mac": "00:1B:44:11:3A:07", "ip": "192.168.20.47", "lldp_name": ""},
+    {"port": 9, "mac": "AA:BB:CC:00:00:09", "ip": "192.168.20.99", "lldp_name": "BAKIM-LAPTOP"}
+  ]
+}

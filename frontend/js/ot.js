@@ -1,7 +1,7 @@
 // OT arayüzü: SUC, zone/conduit, SL-A/SL-T, kontroller ve bulgu formları.
-import { t as tr, msg } from './i18n.js?v=i18n-1';
-import {api,session} from './api.js?v=i18n-1';
-import {e,date,badge,empty,heading,button,select,input,textarea,table,modal,toast,labels} from './ui.js?v=i18n-1';
+import { t as tr, msg } from './i18n.js?v=discovery-1';
+import {api,session} from './api.js?v=discovery-1';
+import {e,date,badge,empty,heading,button,select,input,textarea,table,modal,toast,labels} from './ui.js?v=discovery-1';
 
 Object.assign(labels,{draft:tr('Taslak'),approved:tr('Onaylı'),pending_review:tr('Kapsam dışı onayı bekliyor'),completed:tr('Tamamlandı'),unknown:tr('Bilinmiyor'),unsuitable:tr('Uygun değil'),not_applicable:tr('Uygulanamaz'),in_progress:tr('İşlemde'),awaiting_verification:tr('Doğrulama bekliyor'),closed:tr('Kapalı')});
 let data={},detail={},scope=null,refresh=()=>{},navigate=()=>{};

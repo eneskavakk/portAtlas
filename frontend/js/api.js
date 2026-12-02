@@ -1,5 +1,5 @@
 // Frontend ile Python API arasındaki ortak JSON ve oturum/hata iletişim katmanı.
-import { t as tr, msg } from './i18n.js?v=i18n-1';
+import { t as tr, msg } from './i18n.js?v=discovery-1';
 export let session = null;
 // Geçerli kullanıcı bilgisini modül içinde tutar; hassas oturum çerezi JavaScript tarafından okunmaz.
 export function setSession(value) { session = value; }

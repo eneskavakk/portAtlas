@@ -1,5 +1,5 @@
 // Türkçe/İngilizce dil seçimi ve kullanıcı verisini değiştirmeyen statik metin çevirisi.
-import { en } from './translations.js?v=i18n-1';
+import { en } from './translations.js?v=discovery-1';
 // Dil tercihini diğer tarayıcı verilerinden ayıran uygulamaya özgü depolama anahtarıdır.
 const storageKey = 'portatlas.language';
 // Tarayıcı tercihinden desteklenen dili seçer; depolama okunamazsa Türkçe varsayılır.

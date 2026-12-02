@@ -1,5 +1,5 @@
 // Ortak arayüz yardımcıları: güvenli metin, biçimlendirme, tablo, form ve bildirimler.
-import { t as tr, msg, locale } from './i18n.js?v=i18n-1';
+import { t as tr, msg, locale } from './i18n.js?v=discovery-1';
 // API’nin sabit durum/rol kodlarını seçilen dilde görünen adlarla eşleştirir; kayıt kodları değişmez.
 export const labels = {
   open: tr('Açık'), investigating: tr('İnceleniyor'), waiting: tr('Beklemede'), resolved: tr('Çözüldü'), cancelled: tr('İptal'),

@@ -52,10 +52,33 @@ def seed_demo(path):
     print("Demo hazır. admin veya teknisyen / PortAtlas2026! (yalnızca yerel demo)")
 
 
+# Demo veritabanına örnek switch anlık görüntüsünü işler; üç tip uyuşmazlık üretir, yetkili kayıtları değiştirmez.
+def seed_discovery(path):
+    import json
+    import secrets
+    from backend.discovery_schemas import RunInput
+    from backend.security import token_hash
+    from backend.services.discovery import ingest_run
+    initialize(path)
+    with closing_connection(path) as db, transaction(db):
+        if not db.execute("SELECT 1 FROM settings WHERE key='demo' AND value='true'").fetchone():
+            raise SystemExit("Keşif demosu yalnızca demo veritabanına eklenir.")
+        if db.execute("SELECT 1 FROM discovery_runs LIMIT 1").fetchone():
+            raise SystemExit("Keşif kayıtları zaten var; demo tekrar eklenmedi.")
+        manager = db.execute("SELECT id FROM users WHERE role='manager' AND active=1 ORDER BY id LIMIT 1").fetchone()
+        # Demo token'ının düz değeri hiçbir yerde saklanmaz ve token hemen iptal edilir; gerçek collector için yeni token oluşturulur.
+        stamp = now()
+        token_id = db.execute("INSERT INTO collector_tokens(name,token_hash,created_by,created_at,revoked_at,revoked_by) VALUES (?,?,?,?,?,?)",
+                              ("Demo anlık görüntüsü (iptal edildi)", token_hash(secrets.token_urlsafe(32)), manager["id"], stamp, stamp, manager["id"])).lastrowid
+        sample = json.loads((ROOT / "collector/samples/sw-hat2-01.json").read_text(encoding="utf-8"))
+        result = ingest_run(db, token_id, RunInput(**{**sample, "collected_at": stamp}))
+    print(f"Keşif demosu hazır: {result['opened']} uyuşmazlık açıldı. Menüden Keşif ekranını açın.")
+
+
 # Komut satırı seçeneklerini okuyarak kurulum, demo, yönetici oluşturma veya tutarlı yedekleme işlemini seçer.
 def main():
     parser=argparse.ArgumentParser(description="PortAtlas kurulum ve yedekleme")
-    parser.add_argument("command",choices=["init","demo","ot-demo","create-admin","backup"])
+    parser.add_argument("command",choices=["init","demo","ot-demo","discovery-demo","mock","create-admin","backup"])
     parser.add_argument("--db",default=os.getenv("PORTATLAS_DB",str(ROOT/"data/portatlas.db")))
     parser.add_argument("--output",help="Yedek hedef dosyası")
     args=parser.parse_args()
@@ -67,6 +90,11 @@ def main():
     elif args.command=="ot-demo":
         from scripts.seed_ot import seed_ot
         seed_ot(path)
+    elif args.command=="discovery-demo":
+        seed_discovery(path)
+    elif args.command=="mock":
+        from scripts.seed_mock import seed_mock
+        seed_mock(path)
     elif args.command=="create-admin":
         username=input("Kullanıcı adı: ").strip()
         name=input("Ad soyad: ").strip()

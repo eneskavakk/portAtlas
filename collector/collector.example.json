@@ -1,0 +1,21 @@
+{
+  "server": "https://portatlas.fabrika.local",
+  "ca_file": "/etc/portatlas/ca.pem",
+  "switches": [
+    {
+      "asset_code": "SW-HAT2-01",
+      "host": "10.20.0.2",
+      "snmp": {
+        "user": "portatlas-ro",
+        "auth_protocol": "SHA256",
+        "auth_key_env": "SW_HAT2_AUTH_KEY",
+        "priv_protocol": "AES128",
+        "priv_key_env": "SW_HAT2_PRIV_KEY"
+      },
+      "port_mode": "bridge_port",
+      "port_map": {},
+      "uplink_ports": [1],
+      "read_arp": true
+    }
+  ]
+}

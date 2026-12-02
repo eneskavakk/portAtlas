@@ -297,7 +297,7 @@ def test_v1_database_upgrades_without_resetting_inventory(tmp_path):
     initialize(path)
     with closing_connection(path) as db:
         assert db.execute("SELECT name FROM users WHERE username='retained'").fetchone()[0]=='Korunan hesap'
-        assert db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0]==3
+        assert db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0]==len(list(Path('backend/db/migrations').glob('*.sql')))
         assert db.execute('SELECT COUNT(*) FROM security_zones').fetchone()[0]==0
 
 

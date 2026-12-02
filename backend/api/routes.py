@@ -171,6 +171,8 @@ def passport(id: int, user=Depends(authenticated), db=Depends(database)):
     device = get_record(db, "devices", id)
     return {"device": device, "locations": queries.locations(db),
             "interfaces": rows(db,"SELECT * FROM network_interfaces WHERE device_id=?",(id,)),
+            # Keşiften gelen son görülme bilgisi ayrı tutulur; kayıtlı IP/port alanlarının yerine geçmez.
+            "sightings": rows(db,"SELECT g.*,s.asset_code switch_code FROM interface_sightings g JOIN devices s ON s.id=g.switch_id JOIN network_interfaces i ON i.id=g.interface_id WHERE i.device_id=?",(id,)),
             "connections": queries.connections(db,"i.device_id=? AND c.ended_at IS NULL",(id,)),
             "history": queries.history(db,id),
             "incidents": [n for n in queries.incidents(db) if n["device_id"]==id]}
@@ -357,7 +359,7 @@ def create_user(data:UserInput,user=Depends(manager),db=Depends(database)):
     return {"id":id}
 
 
-# Gösterge sayılarını kayıtlı envanter, bağlantı ve arızalardan hesaplar; canlı ağ taraması yapmaz.
+# Gösterge sayılarını kayıtlı envanter, bağlantı ve arızalardan hesaplar; uç cihazlara ağ taraması yapmaz.
 @router.get("/dashboard")
 def dashboard(user=Depends(authenticated),db=Depends(database)):
     cs=queries.connections(db)
