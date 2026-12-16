@@ -5,7 +5,7 @@ import { configureDiscovery, renderDiscovery, discoveryActions } from './discove
 import { api, session, setSession } from './api.js?v=discovery-1';
 import { e, labels, date, badge, empty, heading, button, select, input, textarea, toast, table, modal } from './ui.js?v=discovery-1';
 
-import { renderNetwork, mapTitle, healthTitle } from './network.js?v=network-1';
+import { renderNetwork, mapTitle, healthTitle } from './network.js?v=network-2';
 
 initializeLanguage();
 // Ana arayüzün bağlandığı kök eleman; ekranlar bu kapsayıcı altında oluşturulur.

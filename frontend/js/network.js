@@ -24,7 +24,7 @@ const route = (s,p) => `#health?switch=${s.id}&port=${p.number}`;
 const switchLink = s => `#switch/${s.id}`;
 const format = n => n == null ? '—' : n.toLocaleString(locale());
 const recorded = p => !!p.connection_id;
-const distinct = ports => new Set(ports.map(p=>p.device_id).filter(Boolean)).size;
+const distinct = ports => new Set(ports.filter(p=>p.device_type!=='switch').map(p=>p.device_id).filter(Boolean)).size;
 const total = switches => switches.flatMap(s=>s.ports);
 const option = (value,text,selected) => `<option value="${e(value)}" ${selected?'selected':''}>${e(text)}</option>`;
 
@@ -75,7 +75,7 @@ function branch(s,p,observedOnly) {
     <a class="net-wire" href="${route(s,p)}" title="${e(wireText)} · ${link(p)} · ${states[h.state]}">
       <b>Port ${title(p.number)}</b><span>${e(wireText)}</span></a>
     <div class="net-node" data-zone="${(p.zone_id || 0)%4}">
-      <div><a class="mono" href="${showRecord?'#device/'+p.device_id:single?.device_id?'#device/'+single.device_id:route(s,p)}">${e(node)}</a>
+      <div><a class="mono" href="${showRecord?(p.device_type==='switch'?'#switch/':'#device/')+p.device_id:single?.device_id?'#device/'+single.device_id:route(s,p)}">${e(node)}</a>
       ${warning?`<a href="${route(s,p)}" class="net-warn">${e(warning)}</a>`:''}</div>
       <small>${e(info)} ${p.incidents && showRecord?' · '+p.incidents+' '+t('açık arıza','open incidents'):''}</small>
       ${observed?`<small class="mono" title="${e(observed)}">${e(observed)}</small>`:''}
@@ -85,13 +85,15 @@ function branch(s,p,observedOnly) {
 export function diagram(switches, query='', filter='all') {
   return switches.map(s=>{
     const shown = s.ports.filter(p=>matches(s,p,query,filter,true));
-    if (!shown.length && (query || filter!=='all')) return '';
+    const switchMatch = [s.asset_code,s.name,s.location].some(v=>v?.toLowerCase().includes(query));
+    if (!shown.length && (!switchMatch || filter!=='all')) return '';
     const connected = s.ports.filter(recorded);
+    const switchesBelow = connected.filter(p=>p.device_type==='switch').length;
     return `<section class="net-tree">
       <div class="net-hub">
         <small>${e(s.location)} · ${s.ports.length} port</small>
         <a href="${switchLink(s)}" class="mono">${e(s.asset_code)}</a>
-        <p>${distinct(connected)} ${t('makine','machines')} · ${distinct(connected.filter(p=>p.criticality==='high'))} ${t('kritik','critical')}</p>
+        <p>${switchesBelow?switchesBelow+' switch · ':''}${distinct(connected)} ${t('makine','machines')} · ${distinct(connected.filter(p=>p.criticality==='high'))} ${t('kritik','critical')}</p>
         <small>${source(s)}</small>
         ${s.last_status==='error'?`<strong>${t('Son tarama başarısız','Last scan failed')}</strong>`:''}
         <a class="net-hub-link" href="#health?switch=${s.id}">${healthTitle} ↗</a>
@@ -161,7 +163,7 @@ export function portView(s,p,history) {
     [t('Çıkış hatası','Output errors'),'out_errors'],[t('Giriş atımı','In discards'),'in_discards'],[t('Çıkış atımı','Out discards'),'out_discards']];
   return `<header><div><a class="record-link" href="${switchLink(s)}">${e(s.asset_code)}</a>
     <h2>Port ${title(p.number)} · ${e(p.cable_label || (p.uplink?'Uplink':t('Kablo kaydı yok','No cable record')))}</h2></div>${status(h)}</header>
-    <p>${p.device_id?`<a class="record-link" href="#device/${p.device_id}">${e(p.asset_code)}</a> · ${e(p.location)} · `:''}
+    <p>${p.device_id?`<a class="record-link" href="#${p.device_type==='switch'?'switch':'device'}/${p.device_id}">${e(p.asset_code)}</a> · ${e(p.location)} · `:''}
     ${link(p)} · ${format(c.speed_mbps)} Mbps</p>
     <p>${source(s)}${h.seconds?' · Δ '+format(Math.round(h.seconds))+' '+t('sn','s'):''}
     ${s.last_status==='error'?t(' · Son tarama başarısız',' · Last scan failed'):''}</p>
@@ -199,9 +201,13 @@ export async function renderNetwork(key,params) {
       const version=++seq;
       const scope=switches.filter(s=>!picker.value||s.id===Number(picker.value));
       const q=search.value.trim().toLowerCase(), type=filter.value;
-      if(map){document.querySelector('.net-canvas').innerHTML=diagram(scope,q,type);return;}
+      if(map){
+        document.querySelector('.net-canvas').innerHTML=diagram(scope,q,type);
+        document.querySelector('.net-area').scrollTo(0,0);
+        return;
+      }
       const list=scope.flatMap(s=>s.ports.filter(p=>matches(s,p,q,type,false)).map(p=>({s,p})));
-      const score=({p})=>alarm(p.health)?3:attention(p)?2:p.connection_id?1:0;
+      const score=({p})=>p.health.state==='critical'?4:alarm(p.health)?3:attention(p)?2:p.connection_id?1:0;
       list.sort((a,b)=>score(b)-score(a));
       const entry=list.find(x=>x.p.id===selected)||list[0];
       selected=entry?.p.id;

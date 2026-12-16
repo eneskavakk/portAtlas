@@ -10,7 +10,7 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-107%20Python%20%2B%209%20Node-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-109%20Python%20%2B%2010%20Node-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
@@ -266,8 +266,21 @@ Port numarası varsayılan olarak bridge port numarasıdır; farklı numaraland�
 
 Sanal ortam kurulduktan sonra proje dizininde `./run-network-demo.sh` çalıştırın. Her çalıştırma `tmp/` altında yeni bir demo veritabanı oluşturur. Gerçek veritabanını kullanmaz ve otomatik taramayı kapatır. [Topoloji](http://127.0.0.1:8127/#topology) veya [port sağlığı](http://127.0.0.1:8127/#health) ekranını demo hesabıyla açın. Port doluysa `PORTATLAS_PORT=8128 ./run-network-demo.sh` ile farklı bir port seçebilirsiniz.
 
+Yeni demoda 57 makine, 15 switch, 284 port ve 84 kablo bulunur. On dört temsili switch için 24'er tarama, toplam 6.576 port gözlemi oluşturulur. Örnek `PA-IE3300-01` profiline sahte ölçüm eklenmez. Profil yalnızca örnek adres ve kullanıcıyla, anahtarsız ve kapalı açılır. Demo gerçek laboratuvar yapılandırma dosyasını okumaz.
+
+**Kalıcı kullanım** için `./run.sh` ile normal veritabanını açın. `./run-network-demo.sh` her çalıştırmada ayrı dosya oluşturduğu için kalıcı SNMP bilgilerinizi bu demoya kaydetmeyin. Aynı çevrimdışı demoyu yeniden açmak isterseniz ilk çalıştırmada yazdırılan yolu `PORTATLAS_DB` ile verin ve `PORTATLAS_SCHEDULER=false` kullanın.
+
+| Örnek switch | Senaryo |
+| --- | --- |
+| SW-CORE-01 | 11 kayıtlı fiber uplink ve bağlı switch ekranları |
+| SW-HAT1-01, SW-HAT1-02 | FCS artışı, sayaç sıfırlama |
+| SW-HAT2-02, SW-HAT3-01 | Hizalama hatası, paket atımları |
+| SW-HAT4-01, SW-HAT5-01, SW-HAT5-02 | Aralıklı kopma, iyileşme, eksik FCS |
+| SW-MON1-01, SW-MON2-01 | Başka portta gözlenen cihaz, kopuk bağlantı |
+| SW-LOJ-01, SW-BOYA-01, SW-KK-01 | Tanımsız cihaz, giriş hataları, hız düşüşü |
+
 1. Topolojide `KBL-0087` arayın. SW-HAT2-01 üzerindeki Port 05 bağlantısına tıklayın.
-2. Altı temsili ölçümde son Δ FCS +139 ve kritik artış uyarısını kontrol edin.
+2. Son ölçümde Δ FCS +139 ve kritik artış uyarısını kontrol edin.
 3. **Arıza kaydı aç** ile CNC-014 için oluşturulan kaydı inceleyin. Port sağlığı ekranına döndüğünüzde mevcut arızaya giden bağlantı görünür.
 
 ---

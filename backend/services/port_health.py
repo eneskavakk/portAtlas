@@ -112,7 +112,7 @@ def network(db, switch_id=None):
     for switch in switches:
         run = switch["run_id"]
         ports = rows(db, """SELECT p.id,p.number,p.suitability,c.id connection_id,c.cable_id,k.label cable_label,
-            i.name interface_name,i.mac,i.ip,d.id device_id,d.asset_code,d.name device_name,l.name location,
+            i.name interface_name,i.mac,i.ip,d.id device_id,d.device_type,d.asset_code,d.name device_name,l.name location,
             z.code zone,z.id zone_id,ds.criticality,
             (SELECT COUNT(*) FROM incidents n WHERE n.device_id=d.id AND n.status NOT IN ('resolved','cancelled')) incidents
             FROM switch_ports p LEFT JOIN connections c ON c.port_id=p.id AND c.ended_at IS NULL
