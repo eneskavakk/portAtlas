@@ -3,7 +3,7 @@ import { t as tr, msg } from './i18n.js?v=discovery-1';
 import { api, session } from './api.js?v=discovery-1';
 import { e, date, badge, empty, heading, button, select, input, textarea, table, modal, toast, labels } from './ui.js?v=discovery-1';
 
-import { renderRunHistory, resultsLink } from './discovery_runs.js?v=port-control-1';
+import { renderRunHistory, resultsLink } from './discovery_runs.js?v=network-1';
 
 Object.assign(labels, {
   moved: tr('Yer değişmiş'), unrecorded: tr('Kayıtsız bağlantı'), unknown_device: tr('Tanımsız cihaz'), link_down: tr('Kopuk bağlantı'),

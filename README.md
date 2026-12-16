@@ -10,7 +10,7 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-83%20passing-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-107%20Python%20%2B%209%20Node-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
@@ -26,6 +26,7 @@ Fikir basit: OT güvenliği, envanteri bilmeden yapılamaz. Hangi PLC'nin hangi 
 - [OT güvenlik modülü](#ot-güvenlik-modülü)
 - [Fiziksel bağlantı ve arıza modülü](#fiziksel-bağlantı-ve-arıza-modülü)
 - [Keşif ve mutabakat](#keşif-ve-mutabakat)
+- [Ağ topolojisi ve port sağlığı](#ağ-topolojisi-ve-port-sağlığı)
 - [Güvenlik tasarımı](#güvenlik-tasarımı)
 - [Mimari](#mimari)
 - [Kurulum](#kurulum)
@@ -247,6 +248,30 @@ Port numarası varsayılan olarak bridge port numarasıdır; farklı numaraland�
 
 ---
 
+## Ağ topolojisi ve port sağlığı
+
+**Ağ topolojisi** (`#topology`) ekranında switch kutusundan port paneline, kayıtlı makineden pasaporta, kablo üzerinden port sağlığına geçilir. Düz çizgi, envanterdeki doğrudan bağlantıdır. Kesikli çizgi gözlem katmanını gösterir. Switch kutusundaki sayılar doğrudan bağlı benzersiz makine ve bunların yüksek kritiklik atanan alt kümesidir. Bir makinenin birden fazla arayüzü olabilir. Arama, switch ve görünüm filtresi, ölçekleme ve sürükleyerek kaydırma kullanılabilir. LLDP adı ve uplink işareti birer gözlemdir. Otomatik switchler arası yol doğrulaması yapılmaz.
+
+**Kablo ve port sağlığı** (`#health`) son taramayı ve port başına en yeni 48 gözlemi gösterir. Kaynak ve ölçüm zamanına bakın. Yenile düğmesi kayıtları okur. Switch kapalıyken son başarılı ölçüm güncel durumu garanti etmez. İlk karşılaştırma için aynı kaynaktan ve aynı bağlantıdan iki ölçüm gerekir. Eski collector görüntüleri sayaç olmadan kabul edilir. Yeni collector ile sunucu birlikte güncellenmelidir.
+
+- Δ, bir önceki karşılaştırılabilir ölçüme göre artıştır. Kablo, kaynak, arayüz eşlemesi veya sayaç serisi değiştiğinde yeni seri başlar. Sayaç azaldığında taşma ile sıfırlamayı ayırt etmeye çalışmadan o aralık atlanır.
+- Pilot eşikleri [port_health.py](backend/services/port_health.py) içinde tanımlıdır. FCS ve hizalama farklarının toplamı 15 dakikaya ölçeklenir. En az 3 gerçek hata ve 15 dakikada en az 10 hata hızında şüphe, en az 10 gerçek hata ve 15 dakikada en az 100 hata hızında kritik artış gösterilir. Bunlar laboratuvarda ayarlanacak başlangıç değerleridir. Genel giriş hataları toplama ikinci kez eklenmez. Paket atımları ayrı izlenir.
+- Yaklaşık FCS ppm değeri, FCS artışının alınan unicast, multicast, broadcast ve FCS artışları toplamına oranının milyonda ifadesidir. Trafik sayaçları eksikse oran boş kalır. Bağlantı değişimi sayısı sadece ardışık taramalarda görülen geçişleri kapsar.
+- **Arıza kaydı aç** seçilen ölçümü, portu ve varsa o andaki kabloyu arıza kaydına bağlar. Kayıtlı uç yoksa arıza switch üzerinden açılır. Aynı bağlantıdaki açık sağlık arızası tekrar kullanılır. Üç temiz, trafik gözlenen aralıktan sonra iyileşme notu gösterilebilir. Arızayı teknisyen veya sorumlu doğrular. Bu modüller port durumunu değiştirmez.
+- Oturum ile `GET /api/network`, `GET /api/ports/{port_id}/health` ve CSRF korumalı `POST /api/port-health/{observation_id}/incident` kullanılır. 007 göçü mevcut kayıtları silmeden uygulanır.
+
+[Cisco IE-3300 için ayrı switch ayarları ve doğrulama listesi](lab/IE3300_PORT_SAGLIGI_VE_TOPOLOJI.md)
+
+### Çevrimdışı ağ demosu
+
+Sanal ortam kurulduktan sonra proje dizininde `./run-network-demo.sh` çalıştırın. Her çalıştırma `tmp/` altında yeni bir demo veritabanı oluşturur. Gerçek veritabanını kullanmaz ve otomatik taramayı kapatır. [Topoloji](http://127.0.0.1:8127/#topology) veya [port sağlığı](http://127.0.0.1:8127/#health) ekranını demo hesabıyla açın. Port doluysa `PORTATLAS_PORT=8128 ./run-network-demo.sh` ile farklı bir port seçebilirsiniz.
+
+1. Topolojide `KBL-0087` arayın. SW-HAT2-01 üzerindeki Port 05 bağlantısına tıklayın.
+2. Altı temsili ölçümde son Δ FCS +139 ve kritik artış uyarısını kontrol edin.
+3. **Arıza kaydı aç** ile CNC-014 için oluşturulan kaydı inceleyin. Port sağlığı ekranına döndüğünüzde mevcut arızaya giden bağlantı görünür.
+
+---
+
 ## Güvenlik tasarımı
 
 Bir OT envanter uygulamasının kendisi de saldırı yüzeyidir. Uygulanan önlemler:
@@ -284,7 +309,7 @@ flowchart TB
 
 - **Backend:** Python, FastAPI, Pydantic v2, standart `sqlite3`. ORM yoktur; iş kuralları servis katmanında, bütünlük kısıtları SQL'dedir.
 - **Frontend:** Derleme adımı ve framework yoktur. ES modülleri, hash tabanlı yönlendirme.
-- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–005`) otomatik çalışır.
+- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–007`) otomatik çalışır.
 - **Dil:** Arayüz Türkçe ve İngilizcedir (TR/EN anahtarı). Kullanıcının girdiği cihaz/zone adları ve kanıt kayıtları çevrilmez.
 
 ---
@@ -385,7 +410,7 @@ Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve rol
 backend/
   api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif)
   services/       connections.py, queries.py, ot.py, discovery.py, scanner.py, scan_targets.py
-  db/             database.py, migrations/001–005 (SQL)
+  db/             database.py, migrations/001–007 (SQL)
   schemas.py, ot_schemas.py, discovery_schemas.py, security.py, errors.py, main.py
 collector/        portatlas_collector.py (SNMPv3 collector), örnek yapılandırma ve görüntü
 frontend/

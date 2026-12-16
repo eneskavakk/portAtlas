@@ -1,9 +1,11 @@
 // Ana arayüz: oturum, hash tabanlı yönlendirme, ekran üretimi ve ortak işlem olayları.
 import { t as tr, msg, locale, languageToggle, initializeLanguage } from './i18n.js?v=discovery-1';
 import { configureOt, renderOt, otActions } from './ot.js?v=discovery-1';
-import { configureDiscovery, renderDiscovery, discoveryActions } from './discovery.js?v=port-control-1';
+import { configureDiscovery, renderDiscovery, discoveryActions } from './discovery.js?v=network-1';
 import { api, session, setSession } from './api.js?v=discovery-1';
 import { e, labels, date, badge, empty, heading, button, select, input, textarea, toast, table, modal } from './ui.js?v=discovery-1';
+
+import { renderNetwork, mapTitle, healthTitle } from './network.js?v=network-1';
 
 initializeLanguage();
 // Ana arayüzün bağlandığı kök eleman; ekranlar bu kapsayıcı altında oluşturulur.
@@ -27,7 +29,7 @@ const incidentCode=id=>`ARZ-${String(id).padStart(3,'0')}`;
 // Kayıt sayısını seçili dilde kısa liste özeti olarak gösterir.
 const countText=n=>msg`${n} kayıt`;
 // Menü anahtarı, görünen ad ve sıra numarasını tek listede tutar.
-const navItems=[['dashboard',tr('Genel bakış'),'01'],['devices',tr('Cihazlar'),'02'],['switches',tr('Switch ve portlar'),'03'],['inventory',tr('Kablo ve arayüzler'),'04'],['connections',tr('Bağlantılar'),'05'],['history',tr('Değişiklik geçmişi'),'06'],['incidents',tr('Arızalar'),'07'],['ot',tr('OT güvenlik'),'08'],['discovery',tr('Keşif'),'09'],['reports',tr('Raporlar'),'10'],['locations',tr('Konumlar'),'11'],['users',tr('Kullanıcılar'),'12']];
+const navItems=[['dashboard',tr('Genel bakış'),'01'],['devices',tr('Cihazlar'),'02'],['switches',tr('Switch ve portlar'),'03'],['inventory',tr('Kablo ve arayüzler'),'04'],['connections',tr('Bağlantılar'),'05'],['history',tr('Değişiklik geçmişi'),'06'],['incidents',tr('Arızalar'),'07'],['ot',tr('OT güvenlik'),'08'],['discovery',tr('Keşif'),'09'],['topology',mapTitle,'10'],['health',healthTitle,'11'],['reports',tr('Raporlar'),'12'],['locations',tr('Konumlar'),'13'],['users',tr('Kullanıcılar'),'14']];
 
 // Oturum açmış kullanıcının menüsünü ve üst çubuğunu kurar; rol bazlı görünürlük sunucudaki yetki kontrolünün yerini tutmaz.
 function shell() {
@@ -94,6 +96,8 @@ async function render() {
     } else if(key==='discovery') {
     // Keşif: switch gözlemleri, uyuşmazlık kuyruğu ve collector anahtarları.
       const view=await renderDiscovery(key);html=view.html;after=view.after;
+    } else if(key==='topology'||key==='health') {
+      const view=await renderNetwork(key,params());html=view.html;after=view.after;
     } else if(key==='dashboard') {
     // Genel görünüm: envanter ve arıza sayaçları, son işlemler ve kayıt bazlı grafikler.
     
@@ -121,7 +125,7 @@ async function render() {
     
       const d=await api(`/switches/${Number(key.split('/')[1])}/ports`);currentData=d;
       if(!d.ports.some(p=>p.id===selectedPort))selectedPort=d.ports[0]?.id;
-      html=msg`<a class="back-link" href="#switches">← Switch listesi</a>${heading(d.device.asset_code,d.device.name,isManager()?button(tr('Cihazı düzenle'),'edit-switch'):'')}<div class="switch-summary"><span>${d.ports.length} fiziksel port</span><span>${d.ports.filter(p=>p.connection).length} kayıtlı bağlantı</span>${badge(d.device.active?tr('Kullanımda'):tr('Kullanım dışı'))}</div><section class="panel"><div class="panel-heading"><div><p class="eyebrow">GÖRSEL SWITCH PANELİ</p><h2>Fiziksel portlar</h2></div><span class="muted">Ayrıntı için bir port seçin</span></div><div class="port-grid">${d.ports.map(p=>`<button class="port ${p.connection?'occupied':''} ${p.suitability} ${p.id===selectedPort?'selected':''}" data-action="select-port" data-id="${p.id}" aria-pressed="${p.id===selectedPort}" aria-label="Port ${p.number}, ${p.connection?tr('kullanımda'):tr('boş')}, ${labels[p.suitability]}"><span class="port-number">${String(p.number).padStart(2,'0')}</span><span class="port-socket" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><small>${p.suitability!=='suitable'?e(labels[p.suitability]):p.connection?tr('Kullanımda'):tr('Boş')}</small></button>`).join('')}</div><div class="port-legend"><span>Turkuaz: Kullanımda</span><span>Gri: Boş</span><span>Turuncu: Devre dışı</span><span>Kırmızı: Arızalı</span></div><div id="port-detail"></div></section><section class="panel"><div class="panel-heading"><h2>Doğrudan bağlı makineler</h2></div>${d.ports.some(p=>p.connection)?table([tr('Makine / Arayüz'),tr('Kablo'),'Switch / Port',tr('Doğrulama'),tr('İşlem')],connectionRows(d.ports.filter(p=>p.connection).map(p=>p.connection))):empty(tr('Bu switch için aktif bağlantı yok.'))}</section>`;
+      html=msg`<a class="back-link" href="#switches">← Switch listesi</a>${heading(d.device.asset_code,d.device.name,isManager()?button(tr('Cihazı düzenle'),'edit-switch'):'')}<div class="switch-summary"><a class="record-link" href="#topology?switch=${d.device.id}">${mapTitle} ↗</a><span>${d.ports.length} fiziksel port</span><span>${d.ports.filter(p=>p.connection).length} kayıtlı bağlantı</span>${badge(d.device.active?tr('Kullanımda'):tr('Kullanım dışı'))}</div><section class="panel"><div class="panel-heading"><div><p class="eyebrow">GÖRSEL SWITCH PANELİ</p><h2>Fiziksel portlar</h2></div><span class="muted">Ayrıntı için bir port seçin</span></div><div class="port-grid">${d.ports.map(p=>`<button class="port health-${e(p.health)} ${p.connection?'occupied':''} ${p.suitability} ${p.id===selectedPort?'selected':''}" data-action="select-port" data-id="${p.id}" aria-pressed="${p.id===selectedPort}" aria-label="Port ${p.number}, ${p.connection?tr('kullanımda'):tr('boş')}, ${labels[p.suitability]}"><span class="port-number">${String(p.number).padStart(2,'0')}</span><span class="port-socket" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><small>${['critical','warning'].includes(p.health)?'⚠ FCS':p.suitability!=='suitable'?e(labels[p.suitability]):p.connection?tr('Kullanımda'):tr('Boş')}</small></button>`).join('')}</div><div class="port-legend"><span>Turkuaz: Kullanımda</span><span>Gri: Boş</span><span>Turuncu: Devre dışı</span><span>Kırmızı: Arızalı</span></div><div id="port-detail"></div></section><section class="panel"><div class="panel-heading"><h2>Doğrudan bağlı makineler</h2></div>${d.ports.some(p=>p.connection)?table([tr('Makine / Arayüz'),tr('Kablo'),'Switch / Port',tr('Doğrulama'),tr('İşlem')],connectionRows(d.ports.filter(p=>p.connection).map(p=>p.connection))):empty(tr('Bu switch için aktif bağlantı yok.'))}</section>`;
       after=portDetail;
     } else if(key==='connections') {
     // Aktif bağlantı envanteri: arayüz-kablo-port eşleşmelerinin görünümü.
@@ -180,7 +184,7 @@ function portDetail() {
   const p=currentData.ports.find(p=>p.id===selectedPort);if(!p)return;
   document.querySelectorAll('.port').forEach(el=>{el.classList.toggle('selected',Number(el.dataset.id)===selectedPort);el.setAttribute('aria-pressed',String(Number(el.dataset.id)===selectedPort));});
   const c=p.connection;
-  document.querySelector('#port-detail').innerHTML=msg`<div class="selected-port"><div><p class="eyebrow">SEÇİLİ PORT ${String(p.number).padStart(2,'0')}</p><h2>${c?e(c.asset_code):tr('Bağlantı kaydı yok')}</h2><p>${c?`${e(c.interface_name)} · ${e(c.cable_label)}`:tr('Bu portta kayıtlı aktif bağlantı bulunmuyor.')}</p></div><div class="selected-port-actions">${badge(c?tr('Kullanımda'):tr('Boş'))}${badge(p.suitability)}${c?msg`<a class="button" href="#device/${c.device_id}">Makine pasaportu ↗</a>`:p.suitability==='suitable'?button(tr('Bağlantı oluştur'),'change',`data-port="${p.id}"`):''}${isManager()?button(tr('Uygunluğu değiştir'),'port-status',`data-id="${p.id}"`):''}</div></div>`;
+  document.querySelector('#port-detail').innerHTML=msg`<div class="selected-port"><div><p class="eyebrow">SEÇİLİ PORT ${String(p.number).padStart(2,'0')}</p><h2>${c?e(c.asset_code):tr('Bağlantı kaydı yok')}</h2><p>${c?`${e(c.interface_name)} · ${e(c.cable_label)}`:tr('Bu portta kayıtlı aktif bağlantı bulunmuyor.')}</p></div><div class="selected-port-actions"><a class="button" href="#health?switch=${currentData.device.id}&port=${p.number}">${healthTitle} ↗</a>${badge(c?tr('Kullanımda'):tr('Boş'))}${badge(p.suitability)}${c?msg`<a class="button" href="#device/${c.device_id}">Makine pasaportu ↗</a>`:p.suitability==='suitable'?button(tr('Bağlantı oluştur'),'change',`data-port="${p.id}"`):''}${isManager()?button(tr('Uygunluğu değiştir'),'port-status',`data-id="${p.id}"`):''}</div></div>`;
 }
 
 // Cihaz oluşturma/düzenleme formunu hazırlar; güncellemede sürüm ve gerekçe gönderir.
