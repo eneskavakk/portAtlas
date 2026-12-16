@@ -33,6 +33,22 @@ OIDS = {
     "arp": "1.3.6.1.2.1.4.22.1.2",                    # IP-MIB::ipNetToMediaPhysAddress
     "lldp_name": "1.0.8802.1.1.2.1.4.1.1.9",          # LLDP-MIB::lldpRemSysName
 }
+# İsteğe bağlı sütunlar. Anahtarlar ifIndex ile eşleşir, panel numarasıyla değil.
+HEALTH_OIDS = {
+    "in_errors": "1.3.6.1.2.1.2.2.1.14",
+    "out_errors": "1.3.6.1.2.1.2.2.1.20",
+    "in_discards": "1.3.6.1.2.1.2.2.1.13",
+    "out_discards": "1.3.6.1.2.1.2.2.1.19",
+    "fcs": "1.3.6.1.2.1.10.7.2.1.3",
+    "alignment": "1.3.6.1.2.1.10.7.2.1.2",
+    "discontinuity": "1.3.6.1.2.1.31.1.1.1.19",
+    "speed_mbps": "1.3.6.1.2.1.31.1.1.1.15",
+    "rx_unicast": "1.3.6.1.2.1.31.1.1.1.7",
+    "rx_multicast": "1.3.6.1.2.1.31.1.1.1.8",
+    "rx_broadcast": "1.3.6.1.2.1.31.1.1.1.9",
+    "uptime": "1.3.6.1.2.1.1.3",
+}
+OIDS.update(HEALTH_OIDS)
 LEARNED = 3
 IF_ADMIN_STATUS = "1.3.6.1.2.1.2.2.1.7"               # IF-MIB::ifAdminStatus (1 up, 2 down); port açma/kapatmada yazılır
 ADMIN_STATES = {1: "up", 2: "down", 3: "testing"}
@@ -90,12 +106,21 @@ def build_snapshot(switch, walks, collected_at=None):
     base_to_if = {s[0]: int(v) for oid, v in walks.get("base_port_if_index", []) if (s := suffix(oid, OIDS["base_port_if_index"]))}
     ignore = switch.get("ignore_if_prefixes", [])
     base_to_port = {b: port_number(b, i, names, mode, port_map, ignore) for b, i in base_to_if.items()}
+    metrics = {}
+    for key, root in HEALTH_OIDS.items():
+        for oid, value in walks.get(key, []):
+            index = suffix(oid, root)
+            if index and len(index) == 1 and isinstance(value, int) and value >= 0:
+                metrics.setdefault(index[0], {})[key] = value
     ports = []
     for base, number in sorted(base_to_port.items()):
         if number is None:
             continue
         code = status.get(base_to_if[base])
         ports.append({"number": number, "oper_status": "up" if code == 1 else "down" if code == 2 else "unknown", "uplink": number in uplinks})
+        index = base_to_if[base]
+        if index in metrics:
+            ports[-1]["counters"] = {**metrics.get(0, {}), **metrics[index], "if_index": index}
     # Q-BRIDGE tablosu varsa o kullanılır; son altı alt-tanımlayıcı MAC adresidir, öncesi VLAN/FDB kimliğidir.
     fdb_key, status_key = ("q_fdb_port", "q_fdb_status") if walks.get("q_fdb_port") else ("fdb_port", "fdb_status")
     learned = {tuple(s[-6:]): int(v) for oid, v in walks.get(status_key, []) if (s := suffix(oid, OIDS[status_key]))}
@@ -110,6 +135,9 @@ def build_snapshot(switch, walks, collected_at=None):
         # lldpRemTable indeksi: zaman damgası, yerel port numarası, komşu indeksi. Yerel port bridge port kabul edilir.
         if s and len(s) >= 3 and str(v).strip():
             lldp.setdefault(base_to_port.get(s[1], s[1]), str(v).strip())
+    for port in ports:
+        if port["number"] in lldp:
+            port["neighbor"] = lldp[port["number"]][:255]
     endpoints, seen = [], set()
     for oid, v in walks.get(fdb_key, []):
         s = suffix(oid, OIDS[fdb_key])

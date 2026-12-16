@@ -4,6 +4,7 @@ import ipaddress
 import re
 from backend.db.database import now, rows
 from backend.errors import require
+from backend.services import port_health
 
 # Bu sayıdan fazla MAC görülen port, arkasında switch olan bir uplink kabul edilir ve tekil cihaz kontrolüne girmez.
 MAX_ACCESS_MACS = 4
@@ -48,8 +49,7 @@ def ingest_run(db, token_id, data, scan_target_id=None):
     stamp = now()
     run_id = db.execute("INSERT INTO discovery_runs(token_id,switch_id,source,collected_at,received_at,port_count,endpoint_count,scan_target_id) VALUES (?,?,?,?,?,?,?,?)",
                         (token_id, switch["id"], data.source, data.collected_at.isoformat(), stamp, len(numbers), len(endpoints), scan_target_id)).lastrowid
-    db.executemany("INSERT INTO port_observations(run_id,port_number,oper_status,uplink) VALUES (?,?,?,?)",
-                   [(run_id, p.number, p.oper_status, int(p.uplink)) for p in data.ports])
+    port_health.record(db, run_id, switch["id"], token_id, data)
     db.executemany("INSERT INTO endpoint_observations(run_id,port_number,mac,ip,lldp_name) VALUES (?,?,?,?,?)",
                    [(run_id, port, mac, ip, name) for (port, mac), (ip, name) in endpoints.items()])
     db.execute("UPDATE collector_tokens SET last_used_at=? WHERE id=?", (stamp, token_id))
@@ -156,8 +156,9 @@ def run_detail(db, run_id):
     run = db.execute(RUN_SELECT + " WHERE r.id=?", (run_id,)).fetchone()
     require(run is not None, "Tarama sonucu bulunamadı.", 404, "not_found")
     ports = {}
-    for row in rows(db, "SELECT port_number,oper_status,uplink FROM port_observations WHERE run_id=?", (run_id,)):
-        ports[row["port_number"]] = {**row, "uplink": bool(row["uplink"]), "endpoints": []}
+    for row in rows(db, "SELECT * FROM port_observations WHERE run_id=?", (run_id,)):
+        ports[row["port_number"]] = {"port_number": row["port_number"], "oper_status": row["oper_status"],
+            "uplink": bool(row["uplink"]), "endpoints": [], "health": port_health.unpack(row)}
     devices = defaultdict(list)
     for row in rows(db, """SELECT DISTINCT i.mac,d.id,d.asset_code,d.name FROM network_interfaces i
             JOIN devices d ON d.id=i.device_id WHERE i.active=1 AND d.active=1

@@ -11,7 +11,7 @@ from backend.security import hash_password, verify_password, token_hash
 from backend.schemas import (Login, DeviceInput, DeviceUpdate, LocationInput, InterfaceInput,
     CableInput, ConnectionInput, VerificationInput, PortInput, IncidentInput,
     TransitionInput, AssignmentInput, NoteInput, UserInput)
-from backend.services import queries
+from backend.services import queries, port_health
 from backend.services.connections import change_connection
 
 router = APIRouter(prefix="/api")
@@ -216,7 +216,9 @@ def ports(id:int,user=Depends(authenticated),db=Depends(database)):
     device=get_record(db,"devices",id)
     require(device["device_type"]=="switch","Bu cihaz bir switch değil.",422)
     connected={c["port_id"]:c for c in queries.connections(db,"p.device_id=? AND c.ended_at IS NULL",(id,))}
-    return {"device":device,"ports":[{**p,"connection":connected.get(p["id"])} for p in rows(db,"SELECT * FROM switch_ports WHERE device_id=? ORDER BY number",(id,))]}
+    network = port_health.network(db, id)
+    health = {p["id"]:p["health"]["state"] for p in network[0]["ports"]} if network else {}
+    return {"device":device,"ports":[{**p,"connection":connected.get(p["id"]),"health":health.get(p["id"])} for p in rows(db,"SELECT * FROM switch_ports WHERE device_id=? ORDER BY number",(id,))]}
 
 
 # Portun uygunluk durumunu sürüm kontrolüyle günceller; mevcut fiziksel bağlantıyı kendiliğinden sonlandırmaz.
@@ -366,3 +368,19 @@ def dashboard(user=Depends(authenticated),db=Depends(database)):
             "pending":sum(c["verification"]=="pending" for c in cs),"mismatches":sum(c["verification"]=="mismatch" for c in cs),
             "occupancy":occupancy,"incidents":ns[:5],"changes":queries.history(db)[:5],"trend":list(reversed(trend)),
             "my_incidents":sum(n["assigned_to"]==user["id"] and n["status"] not in ("resolved","cancelled") for n in ns)}
+
+@router.get("/network")
+def network(user=Depends(authenticated), db=Depends(database)):
+    return port_health.network(db)
+
+
+@router.get("/ports/{port_id}/health")
+def port_history(port_id: int, user=Depends(authenticated), db=Depends(database)):
+    get_record(db, "switch_ports", port_id)
+    return port_health.history(db, port_id)
+
+
+@router.post("/port-health/{observation_id}/incident")
+def health_incident(observation_id: int, user=Depends(authenticated), db=Depends(database)):
+    with transaction(db):
+        return port_health.create_incident(db, observation_id, user["id"])

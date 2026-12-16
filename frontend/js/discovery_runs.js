@@ -68,7 +68,7 @@ function portRows(run, p) {
   const name = portLabel(run, p.port_number);
   const uplink = p.uplink ? '<small class="run-uplink">Uplink</small>' : '';
   const observations = p.endpoints.length ? p.endpoints : [null];
-  const first = `<td rowspan="${observations.length}"><strong class="mono">${e(name)}</strong>${uplink}</td>
+  const first = `<td rowspan="${observations.length}"><a class="record-link mono" href="#health?switch=${run.switch_id}&port=${p.port_number}">${e(name)} ↗</a>${p.health?.delta?.fcs!=null?`<small>Δ FCS +${p.health.delta.fcs}</small>`:''}${uplink}</td>
     <td rowspan="${observations.length}"><span class="run-state run-${e(state)}">${e(states[state])}</span>${lastAction(p.port_number)}</td>`;
   const admin = control ? `<td rowspan="${observations.length}">${adminButtons(run, p)}</td>` : '';
   return observations.map((item, i) => {

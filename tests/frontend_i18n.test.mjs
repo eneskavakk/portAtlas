@@ -152,3 +152,19 @@ test('port control buttons respect role, target setting and uplink protection', 
   target.port_control = true;
   assert.doesNotMatch((await renderDiscovery()).html, /port-admin/);
 });
+
+test('topology escapes observed data and separates inventory from observations',async()=>{
+  const {diagram,portView}=await import('../frontend/js/network.js');
+  const p={id:1,number:5,asset_code:'CNC-014',connection_id:1,device_id:2,cable_label:'KBL-0087',
+    endpoints:[{mac:'AA:BB:CC:11:22:33',lldp_name:'<script>bad()</script>'}],
+    health:{state:'warning',observation_id:1,counters:{fcs:44},delta:{fcs:30}}};
+  const s={id:4,asset_code:'SW-A',ports:[p]};
+  assert.match(diagram([s]),/#device\/2/);
+  assert.match(diagram([s]),/KBL-0087/);
+  assert.match(diagram([s]),/#health\?switch=4&port=5/);
+  const observed=diagram([s],'','observed');
+  assert.doesNotMatch(observed,/<script>|KBL-0087/);
+  assert.match(observed,/&lt;script&gt;/);
+  assert.match(portView(s,p,[]),/net-incident/);
+  assert.doesNotMatch(portView(s,{...p,incident_id:7},[]),/net-incident/);
+});

@@ -60,11 +60,33 @@ class PortAdminInput(Input):
     reason: str = Field(min_length=3, max_length=2000)
 
 
+Counter = Annotated[int, Field(strict=True, ge=0, le=2**32 - 1)]
+HighCounter = Annotated[int, Field(strict=True, ge=0, le=2**64 - 1)]
+
+
+class PortCounters(Input):
+    if_index: Counter | None = None
+    uptime: Counter | None = None
+    discontinuity: Counter | None = None
+    fcs: Counter | None = None
+    alignment: Counter | None = None
+    in_errors: Counter | None = None
+    out_errors: Counter | None = None
+    in_discards: Counter | None = None
+    out_discards: Counter | None = None
+    speed_mbps: Counter | None = None
+    rx_unicast: HighCounter | None = None
+    rx_multicast: HighCounter | None = None
+    rx_broadcast: HighCounter | None = None
+
+
 # Bir switch portunun çalışma anındaki link durumu; uplink işareti collector tarafından verilir.
 class PortObservation(Input):
     number: int = Field(gt=0, le=1024)
     oper_status: Literal["up", "down", "unknown"]
     uplink: bool = False
+    counters: PortCounters | None = None
+    neighbor: str = Field(default="", max_length=255)
 
 
 # Bir portta görülen MAC adresi; IP ARP tablosundan, ad LLDP komşusundan gelebilir.
