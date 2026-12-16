@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+import json
 import sqlite3
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +35,7 @@ def initialize(path):
         for file in sorted((ROOT / "backend/db/migrations").glob("*.sql")):
             if not db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (file.name,)).fetchone():
                 # executescript için BEGIN/COMMIT açıkça verilir; göçün sürüm kaydı da aynı işlemde yazılır.
-                script = "BEGIN IMMEDIATE;\n" + file.read_text() + "\nINSERT INTO schema_migrations VALUES ('" + file.name.replace("'", "''") + "','" + now() + "');\nCOMMIT;"
+                script = "BEGIN IMMEDIATE;\n" + file.read_text(encoding="utf-8") + "\nINSERT INTO schema_migrations VALUES ('" + file.name.replace("'", "''") + "','" + now() + "');\nCOMMIT;"
                 # Göç ve sürüm kaydı birlikte tamamlanır; hata olursa açık transaction geri alınır.
                 try:
                     db.executescript(script)
@@ -69,3 +70,9 @@ def transaction(db):
 # SQLite satırlarını JSON yanıtlarında kullanılabilecek sözlük listesine dönüştürür.
 def rows(db, sql, args=()):
     return [dict(r) for r in db.execute(sql, args).fetchall()]
+
+
+# Değişikliğin önceki/sonraki değerlerini, gerekçesini ve yapan kişiyi aynı işlem akışında denetim günlüğüne ekler.
+def audit(db, entity, id, action, before, after, reason, actor):
+    db.execute("INSERT INTO audit_events(entity_type,entity_id,action,before_json,after_json,reason,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
+               (entity, id, action, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), reason, actor, now()))

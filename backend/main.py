@@ -1,5 +1,6 @@
 # FastAPI başlangıcı, güvenlik başlıkları, ortak hata yönetimi ve arayüzün sunulması.
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 import os
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,7 @@ from backend.api.discovery_routes import router as discovery_router
 from backend.db.database import ROOT, initialize
 from backend.errors import DomainError
 from backend.security import hash_password
+from backend.services import scanner
 
 
 # Uygulama örneğini, veritabanı yolunu, ortak hata yanıtlarını ve statik arayüz servislerini bir araya getirir.
@@ -25,7 +27,17 @@ def create_app(db_path=None):
     @asynccontextmanager
     async def lifespan(app):
         initialize(path)
-        yield
+        scanner.recover_running(path)
+        task = None
+        if os.getenv("PORTATLAS_SCHEDULER", "true").lower() != "false":
+            task = asyncio.create_task(scanner.scheduler(path))
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
     app=FastAPI(title="PortAtlas API",version="0.3.0",lifespan=lifespan)
     app.state.db_path=path

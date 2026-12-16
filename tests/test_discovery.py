@@ -223,3 +223,61 @@ def test_collector_cli_dry_run_reads_file(capsys):
     from collector.portatlas_collector import main
     assert main(["--from-file", "collector/samples/sw-hat2-01.json", "--dry-run"]) == 0
     assert '"switch_asset_code": "SW-HAT2-01"' in capsys.readouterr().out
+
+
+# Uyuşmazlıksız çalışma da durumları, MAC öğrenilmeyen portu ve tüm uplink gözlemlerini saklar.
+def test_history_without_discrepancies(c):
+    tok = token(c)
+    url = "/api/discovery/runs"
+    assert c.get(url).json()["runs"] == []
+    body = snapshot(ports=[{"number": 1, "oper_status": "up", "uplink": True},
+                           {"number": 5, "oper_status": "up"}, {"number": 8, "oper_status": "down"},
+                           {"number": 9, "oper_status": "unknown"}],
+                    endpoints=[{"port": 5, "mac": CNC014, "ip": "192.0.2.45", "lldp_name": "device-A"},
+                               {"port": 1, "mac": "02:00:00:00:00:01"}, {"port": 1, "mac": "02:00:00:00:00:02"}])
+    first = post_run(c, tok, body).json()
+    assert first["opened"] == 0 and not open_items(c)
+    before = c.get(url + "/" + str(first["run_id"])).json()
+    assert [p["port_number"] for p in before["ports"]] == [1, 5, 8, 9]
+    uplink, connected, down, unknown = before["ports"]
+    assert uplink["uplink"] and len(uplink["endpoints"]) == 2
+    assert down["oper_status"] == "down" and down["endpoints"] == []
+    assert unknown["oper_status"] == "unknown"
+    device = connected["endpoints"][0]
+    assert (device["ip"], device["lldp_name"], device["current_devices"][0]["asset_code"]) == ("192.0.2.45", "device-A", "CNC-014")
+    later = post_run(c, tok, snapshot(ports=[], endpoints=[{"port": 7, "mac": CNC014}])).json()
+    detail = c.get(url + "/" + str(later["run_id"])).json()
+    assert len(detail["ports"]) == 1
+    port = detail["ports"][0]
+    assert port["port_number"] == 7 and port["oper_status"] is None and port["uplink"] is None
+    assert c.get(url + "/" + str(first["run_id"])).json() == before
+
+
+# Yeni bir çalışma geldiğinde sayfalanan geçmişte kayıt atlanmaz veya yinelenmez.
+def test_history_paging_and_switch_filter(c):
+    tok = token(c)
+    url = "/api/discovery/runs"
+    ids = [post_run(c, tok, snapshot(ports=[{"number": 5, "oper_status": "up"}], endpoints=[])).json()["run_id"] for _ in range(12)]
+    first = c.get(url).json()
+    assert first["pages"] == 2 and first["total"] == 12
+    post_run(c, tok, snapshot(switch_asset_code="SW-HAT3-01", ports=[{"number": 1, "oper_status": "up"}], endpoints=[]))
+    second = c.get(url, params={"page": 2, "anchor": first["anchor"]}).json()
+    assert [r["id"] for r in first["runs"] + second["runs"]] == ids[::-1]
+    assert c.get(url + "?switch_id=6").json()["total"] == 1
+    assert c.get(url + "?page=0").status_code == 422
+    assert c.get(url + "/99999").status_code == 404
+
+
+# Geçmişi teknisyen de görür, collector kimliği okuma yetkisi vermez.
+def test_history_permissions(app, c):
+    tok = token(c)
+    run_id = post_run(c, tok, snapshot()).json()["run_id"]
+    with TestClient(app) as viewer:
+        paths = ["/api/discovery/runs", f"/api/discovery/runs/{run_id}"]
+        for path in paths:
+            assert viewer.get(path, headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+        login(viewer, "teknisyen")
+        for path in paths:
+            response = viewer.get(path)
+            assert response.status_code == 200
+            assert not any(field in response.text for field in [tok, "token_id", "token_hash", "auth_key", "priv_key"])

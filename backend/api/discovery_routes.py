@@ -1,13 +1,13 @@
 # Keşif API'si: collector token'ları, gözlem alımı, uyuşmazlık kuyruğu ve sorumlu kararları.
 import json
 import secrets
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from backend.api.routes import database, authenticated, manager, get_record, audit
 from backend.db.database import now, rows, transaction
-from backend.discovery_schemas import RunInput, TokenInput, DecisionInput
+from backend.discovery_schemas import RunInput, TokenInput, DecisionInput, TargetInput
 from backend.errors import require
 from backend.security import token_hash
-from backend.services import discovery
+from backend.services import discovery, scanner, scan_targets
 from backend.services.connections import apply_connection_change
 
 router = APIRouter(prefix="/api/discovery", tags=["Discovery"])
@@ -19,7 +19,7 @@ def collector(request: Request, db=Depends(database)):
     require(header.startswith("Bearer ") and len(header) > 7, "Collector anahtarı gerekli.", 401, "unauthorized")
     # Token'ı oluşturan hesap pasife alınırsa token da kullanılamaz.
     token = db.execute("""SELECT t.* FROM collector_tokens t JOIN users u ON u.id=t.created_by
-        WHERE t.token_hash=? AND t.revoked_at IS NULL AND u.active=1""", (token_hash(header[7:].strip()),)).fetchone()
+        WHERE t.kind='collector' AND t.token_hash=? AND t.revoked_at IS NULL AND u.active=1""", (token_hash(header[7:].strip()),)).fetchone()
     require(token is not None, "Collector anahtarı geçersiz veya iptal edilmiş.", 401, "unauthorized")
     return dict(token)
 
@@ -29,8 +29,35 @@ def collector(request: Request, db=Depends(database)):
 def overview(user=Depends(authenticated), db=Depends(database)):
     data = discovery.overview(db)
     data["tokens"] = rows(db, """SELECT t.id,t.name,t.created_at,t.last_used_at,t.revoked_at,u.name created_by_name
-        FROM collector_tokens t JOIN users u ON u.id=t.created_by ORDER BY t.id DESC""") if user["role"] == "manager" else []
+        FROM collector_tokens t JOIN users u ON u.id=t.created_by WHERE t.kind='collector' ORDER BY t.id DESC""") if user["role"] == "manager" else []
     return data
+
+
+# Teknisyenler dahil oturum açmış kullanıcılar hedeflerin anahtarsız görünümünü okuyabilir.
+@router.get("/targets")
+def list_targets(user=Depends(authenticated), db=Depends(database)):
+    return scan_targets.targets(db)
+
+
+# Bir switch için tarama ayarlarını oluşturur veya sürüm kontrolüyle günceller.
+@router.put("/targets/{switch_id}")
+def put_target(switch_id: int, data: TargetInput, user=Depends(manager), db=Depends(database)):
+    with transaction(db):
+        return scan_targets.save_target(db, switch_id, data, user["id"])
+
+
+# Zamanlama kapalı olsa da sorumlu tek bir okuma başlatabilir.
+@router.post("/targets/{switch_id}/scan")
+def scan_now(switch_id: int, request: Request, user=Depends(manager), db=Depends(database)):
+    target = scan_targets.by_switch(db, switch_id)
+    return scanner.scan_target(request.app.state.db_path, target["id"], user["id"])
+
+
+# Hedefi geçmiş çalışmaları silmeden kaldırır.
+@router.delete("/targets/{switch_id}")
+def remove_target(switch_id: int, user=Depends(manager), db=Depends(database)):
+    with transaction(db):
+        return scan_targets.delete_target(db, switch_id, user["id"])
 
 
 # Yeni collector token'ı üretir; düz değer yalnızca bu yanıtta döner, veritabanında özeti saklanır.
@@ -49,10 +76,25 @@ def create_token(data: TokenInput, user=Depends(manager), db=Depends(database)):
 def revoke_token(id: int, user=Depends(manager), db=Depends(database)):
     with transaction(db):
         token = get_record(db, "collector_tokens", id)
+        require(token["kind"] == "collector", "Kayıt bulunamadı.", 404, "not_found")
         require(token["revoked_at"] is None, "Anahtar zaten iptal edilmiş.")
         db.execute("UPDATE collector_tokens SET revoked_at=?,revoked_by=? WHERE id=?", (now(), user["id"], id))
         audit(db, "collector_token", id, "revoke", {"name": token["name"]}, None, "Collector anahtarı iptal edildi", user["id"])
     return {"ok": True}
+
+
+# Oturum açan her iki role de kayıtlı taramaları en yeniden eskiye gösterir.
+@router.get("/runs")
+def runs(page: int = Query(1, ge=1), anchor: int | None = Query(None, ge=1, le=2**63-1),
+         switch_id: int | None = Query(None, ge=1, le=2**63-1), user=Depends(authenticated), db=Depends(database)):
+    return discovery.run_history(db, page, anchor, switch_id)
+
+
+# Uyuşmazlık oluşmasa da tek taramadaki tüm port ve MAC gözlemlerini döndürür.
+@router.get("/runs/{run_id}")
+def run_detail(run_id: int, user=Depends(authenticated), db=Depends(database)):
+    require(0 < run_id < 2**63, "Tarama sonucu bulunamadı.", 404, "not_found")
+    return discovery.run_detail(db, run_id)
 
 
 # Collector'dan tek switch anlık görüntüsünü alır; yalnızca gözlem ve uyuşmazlık tablolarına yazar.

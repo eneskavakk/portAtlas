@@ -1,8 +1,52 @@
 # Keşif ve mutabakat istek modelleri: collector gözlemleri, token ve uyuşmazlık kararları.
 from datetime import datetime
-from typing import Literal
-from pydantic import Field, field_validator
+from typing import Annotated, Literal
+from ipaddress import IPv4Address
+import re
+from pydantic import Field, SecretStr, field_validator
 from backend.schemas import Input
+
+
+# Yalnızca tek switch yönetim adresini ve SNMPv3 authPriv ayarlarını kabul eder.
+class TargetInput(Input):
+    host: str = Field(min_length=1, max_length=253)
+    snmp_port: int = Field(default=161, ge=1, le=65535)
+    snmp_user: str = Field(min_length=1, max_length=32)
+    auth_protocol: Literal["SHA", "SHA256", "SHA512"] = "SHA256"
+    priv_protocol: Literal["AES128", "AES256"] = "AES128"
+    auth_key: SecretStr = SecretStr("")
+    priv_key: SecretStr = SecretStr("")
+    port_mode: Literal["bridge_port", "if_name"] = "bridge_port"
+    port_map: dict[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,8}$")], Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=dict, max_length=1024)
+    ignore_if_prefixes: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=64)
+    uplink_ports: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=1024)
+    read_arp: bool = True
+    interval_minutes: int = Field(default=15, ge=1, le=1440)
+    enabled: bool = False
+    version: int | None = Field(default=None, ge=1)
+
+    # IPv4 veya DNS adı bekler, adres aralıklarını ve çoklu yayın adreslerini reddeder.
+    @field_validator("host")
+    @classmethod
+    def single_host(cls, value):
+        if re.fullmatch(r"[0-9.]+", value):
+            try:
+                ip = IPv4Address(value)
+                if not (ip.is_multicast or ip.is_unspecified or int(ip) == 0xffffffff):
+                    return value
+            except ValueError:
+                pass
+        elif all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label) for label in value.split(".")):
+            return value
+        raise ValueError("Tek bir switch yönetim adresi girin.")
+
+    # Boş anahtar önceki değeri korur, yeni anahtarın çevresindeki boşluklar da değere dahildir.
+    @field_validator("auth_key", "priv_key")
+    @classmethod
+    def key_length(cls, key):
+        if key and len(key) < 8:
+            raise ValueError("SNMP anahtarı en az 8 karakter olmalıdır.")
+        return key
 
 
 # Bir switch portunun çalışma anındaki link durumu; uplink işareti collector tarafından verilir.

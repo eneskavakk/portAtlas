@@ -2,11 +2,10 @@
 from datetime import datetime, timedelta, timezone
 import hmac
 import ipaddress
-import json
 import re
 import secrets
 from fastapi import APIRouter, Depends, Request, Response
-from backend.db.database import connect, now, rows, transaction
+from backend.db.database import audit, connect, now, rows, transaction
 from backend.errors import require
 from backend.security import hash_password, verify_password, token_hash
 from backend.schemas import (Login, DeviceInput, DeviceUpdate, LocationInput, InterfaceInput,
@@ -51,12 +50,6 @@ def get_record(db, table, id):
     record = db.execute(f"SELECT * FROM {table} WHERE id=?", (id,)).fetchone()
     require(record is not None, "Kayıt bulunamadı.", 404, "not_found")
     return dict(record)
-
-
-# Değişikliğin önceki/sonraki değerlerini, gerekçesini ve yapan kişiyi aynı işlem akışında denetim günlüğüne ekler.
-def audit(db, entity, id, action, before, after, reason, actor):
-    db.execute("INSERT INTO audit_events(entity_type,entity_id,action,before_json,after_json,reason,actor_id,created_at) VALUES (?,?,?,?,?,?,?,?)",
-               (entity, id, action, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False), reason, actor, now()))
 
 
 # Giriş denemelerini sınırlar, parolayı doğrular ve süreli oturumla CSRF belirteci üretir.

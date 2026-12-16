@@ -10,7 +10,7 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-66%20passing-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-83%20passing-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
@@ -165,11 +165,41 @@ Bütünlük kuralları SQLite katmanında zorlanır: bir kablo ucu aynı anda ya
 
 Kayıtlar, yönetilebilir switch'lerden okunan verilerle düzenli olarak karşılaştırılır. Amaç elle tutulan envanteri kendini doğrulayan envantere dönüştürmek; bunu yaparken üretim ağını riske atmamaktır.
 
-**Neden aktif tarama yok?** Eski PLC, HMI ve robot kontrolcülerinin ağ yığınları beklenmedik paketlerde donabilir; kontrol trafiği zamanlamaya duyarlıdır ve OT'de bir hatanın sonucu hat duruşudur. Bu yüzden collector **yalnızca switch'lerle** konuşur (SNMPv3 authPriv, salt-okunur GET/BULK). Uç cihazlara hiçbir paket gönderilmez; port veya zafiyet taraması yapılmaz.
+PortAtlas yalnızca tanımladığınız switch yönetim adreslerini SNMPv3 authPriv ile okur. GET/BULK kullanır. PLC, HMI ve robotlara keşif paketi göndermez, adres aralığı taramaz ve switch ayarlarını değiştirmez.
+
+### Tarama sonuçları
+
+**Keşif → Tarama sonuçları** ekranı en son kaydedilen taramayı açar. Geçmiş listesinden tarih ve çalışma numarasıyla eski bir tarama seçin. Yeni taramalar geldikçe seçili görüntü değişmez. **Son taramayı göster** ile en yeni sonuca geçebilirsiniz.
+
+Her iki rol de uyuşmazlık oluşmayan taramalar dahil tüm kayıtlı görüntüleri inceleyebilir. Tablo, gözlenen port durumunu, uplink işaretini, porttaki tüm MAC adreslerini, varsa IP ve LLDP adını gösterir. Güncel envanter sütunu MAC adresini bugünkü kayıtlarla eşleştirir. Bu sütun zamanla değişebilir. Eksik bilgi çizgiyle gösterilir. Başarısız denemeler gözlem üretmez ve hata bilgisi Otomatik tarama bölümünde kalır.
+
+Geçmiş ve ayrıntılar oturum gerektiren `GET /api/discovery/runs` ve `GET /api/discovery/runs/{run_id}` uçlarından okunur. Geçmişe bakmak switch’e istek göndermez.
+
+### Uygulama içinden otomatik tarama
+
+1. IT/OT sorumlusuyla **Keşif → Otomatik tarama** bölümünü açın. **Hedef ekle** ile etkin bir switch seçin. Mevcut bir hedef için **Düzenle** düğmesini kullanın. Teknisyenler listeyi ve sonuçları okuyabilir.
+2. Yönetim adresini, UDP portunu, salt okunur SNMPv3 kullanıcısını, doğrulama ve şifreleme protokollerini girin. İki anahtar da en az 8 karakter olmalıdır. Düzenleme sırasında boş bırakılan anahtar korunur.
+3. Port numaralandırmasını, gerekirse köprüden ön panele eşlemeleri (`101=1, 102=2`), atlanacak ad ön eklerini ve uplink portlarını seçin. ARP bilgisi yalnızca switch tablosundan okunur.
+4. Kaydedin ve **Şimdi tara** ile deneyin. Zamanlama kapalıyken de tek seferlik deneme yapılabilir. Hata durumunda son başarı ve eski gözlemler korunur. **Sil** hedefi ve anahtarlarını kaldırır, çalışma geçmişi kalır.
+5. Otomatik taramayı etkinleştirin. Aralık 1–1440 dakika, varsayılan 15 dakikadır. Sunucu 30 saniyede bir son denemeye göre vadesi gelen hedefleri sırayla işler. Tek Uvicorn süreci kullanın. Açılışta yarım kalan taramalar hata olarak işaretlenir. `PORTATLAS_SCHEDULER=false` zamanlayıcıyı kapatır, elle taramayı engellemez.
+
+Hedef API’si `GET /api/discovery/targets`, `PUT` ve `DELETE /api/discovery/targets/{switch_id}`, `POST /api/discovery/targets/{switch_id}/scan` uçlarını sunar. Güncellemede listeden alınan `version` gönderilir. Yazma işlemleri sorumlu oturumu ve CSRF belirteci ister. İç çalışmalarda kullanılan tek dahili kimlik dışarıdan gözlem gönderemez.
+
+**Anahtarlar ve ağ erişimi.** Sunucu SNMPv3 anahtarlarını Fernet ile şifreler. API yalnızca tanımlı olup olmadıklarını döndürür. Ana anahtar `PORTATLAS_SECRET_KEY` ortam değişkeninden okunur. Değişken yoksa ilk kullanımda `data/secret.key` üretilir. Dosyayı yalnızca servis hesabına açın ve veritabanı yedeğinden ayrı, güvenli bir yerde yedekleyin. Ana anahtar kaybolursa mevcut değerler çözülemez. Tüm proje klasörünü buluta eşitlemek anahtarı ve veritabanını aynı yere kopyalayabilir.
+
+Uygulama içi okumada sunucu switch yönetim ağına erişir ve anahtarları çözebilir. Sunucunun ele geçirilmesi yönetim ağına erişim ve anahtarların açığa çıkması riski taşır. Sunucunun çıkışını ilgili switch adresleri ve SNMP portlarıyla sınırlayın, kaynağı switch ACL’sinde kısıtlayın, HTTPS ve ayrı sorumlu hesapları kullanın. Ağ ayrımı gerekiyorsa hedeflere anahtar girmeden bağımsız collector kullanın. Bu modelde sunucunun switch ağına erişmesi gerekmez.
+
+**Cisco IE-3300 laboratuvarı.** Boş veritabanında önce `python -m scripts.manage create-admin` çalıştırın. `lab/collector.ie3300.example.json` dosyasını `lab/collector.ie3300.json` adıyla kopyalayıp yönetim adresini ve SNMPv3 kullanıcı adını kendi laboratuvarınıza göre ayarlayın. Anahtarları dosyaya yazmayın. Yerel yapılandırma yoksa kurulum örnek adresi kullanır.
+
+`python -m scripts.lab_ie3300` komutu `PA-IE3300-01` switch’ini ve kapalı, anahtarsız tarama hedefini ekler. Mevcut kayıtlar korunur. Demo denemesi için ayrı bir veritabanında `python -m scripts.manage demo` ardından aynı laboratuvar komutu kullanılabilir.
+
+`if_name` ile Te1/1, Te1/2 ve Gi1/3–Gi1/10 sırasıyla 1–10 olur. `Ap` ön eki dahili Ap1/1’i dışarıda tutar. Uplink 10’dur. SNMP için switch ACL’sinde izinli bir kaynak adresi ve yönetim ağına bağlantı gerekir. [Laboratuvar test adımları](lab/IE3300_TARAMA_TESTI.example.md).
 
 ```mermaid
 flowchart LR
   SW["Switch'ler<br/>MAC tablosu, LLDP,<br/>port durumu, ARP"] -- "SNMPv3 salt-okunur" --> COL["Collector<br/>(OT ağında)"]
+  SW -- "SNMPv3 salt-okunur" --> APP["PortAtlas sunucusu"]
+  APP --> OBS
   COL -- "HTTPS + Bearer token" --> OBS[("Gözlemler<br/>ayrı tablolar")]
   OBS --> REC["Uyuşmazlık kuyruğu"]
   REC -- "gerekçeli karar" --> REG[("Yetkili kayıt")]
@@ -244,7 +274,7 @@ flowchart TB
 
 - **Backend:** Python, FastAPI, Pydantic v2, standart `sqlite3`. ORM yoktur; iş kuralları servis katmanında, bütünlük kısıtları SQL'dedir.
 - **Frontend:** Derleme adımı ve framework yoktur. ES modülleri, hash tabanlı yönlendirme.
-- **Veritabanı:** Tek dosya. Açılışta bekleyen göçler (`backend/db/migrations/001–003`) otomatik çalışır.
+- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–005`) otomatik çalışır.
 - **Dil:** Arayüz Türkçe ve İngilizcedir (TR/EN anahtarı). Kullanıcının girdiği cihaz/zone adları ve kanıt kayıtları çevrilmez.
 
 ---
@@ -300,6 +330,8 @@ python -m scripts.manage discovery-demo
 | Değişken | Varsayılan | Anlamı |
 | --- | --- | --- |
 | `PORTATLAS_DB` | `data/portatlas.db` | Veritabanı dosyası |
+| `PORTATLAS_SECRET_KEY` | `data/secret.key` | Fernet biçiminde ana anahtar |
+| `PORTATLAS_SCHEDULER` | `true` | Otomatik switch taramasını çalıştırır |
 | `PORTATLAS_SECURE_COOKIE` | `false` | HTTPS arkasında `true` yapın |
 | `PORTATLAS_PORT` | `8000` | `run.sh` portu |
 
@@ -318,7 +350,7 @@ python -m scripts.manage discovery-demo
 ## Testler
 
 ```bash
-python -m pytest -q                              # 66 test (çekirdek + OT + keşif)
+python -m pytest -q                              # çekirdek, OT, keşif ve tarama
 node --test tests/frontend_i18n.test.mjs         # TR/EN çeviri tutarlılığı
 ```
 
@@ -342,8 +374,8 @@ Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve rol
 ```
 backend/
   api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif)
-  services/       connections.py, queries.py, ot.py, discovery.py (iş kuralları)
-  db/             database.py, migrations/001–004 (SQL)
+  services/       connections.py, queries.py, ot.py, discovery.py, scanner.py, scan_targets.py
+  db/             database.py, migrations/001–005 (SQL)
   schemas.py, ot_schemas.py, discovery_schemas.py, security.py, errors.py, main.py
 collector/        portatlas_collector.py (SNMPv3 collector), örnek yapılandırma ve görüntü
 frontend/
@@ -370,7 +402,7 @@ Bu proje dürüst olmayı hedefler; yapmadıkları:
 - **Standart uygunluğu kararı vermez.** SL değerlerini insan girer ve onaylar. Uygulama sertifikasyon sonucu veya uyum yüzdesi üretmez.
 - **Otomatik risk → SL üretimi yoktur.**
 - **Uç cihazlara ağ taraması, firewall kuralı uygulama veya cihaz yapılandırması yoktur.** Keşif yalnızca switch'lerden salt-okunur veri okur. Conduit kaydı gerçek bir bağlantı veya uygulanmış kural iddiası değildir.
-- **Keşif, gerçek bir switch üzerinde henüz denenmedi.** SNMP ayrıştırması kayıtlı tablo verisiyle test edildi; farklı üreticilerde port numaralandırması `port_map` ile ayarlanmalıdır. Kapalı ama bağlı görünen cihazlarda MAC tablosunun yaşlanması bu sürümde kalem açmaz.
+- **Keşif, switch’in sunduğu tablo verileriyle sınırlıdır.** Otomatik testler SNMP yanıtlarını taklit eder. Gerçek cihazlarda erişim izinleri ve port eşlemeleri ayrıca doğrulanmalıdır. Seri konsol üzerinden zamanlanmış tarama yoktur. MAC tablosunun yaşlanması tek başına kalem açmaz.
 - SL-C (ürün kapasitesi) tutulmaz.
 - Henüz yok: kontrollü toplu CSV aktarımı, dosya/fotoğraf kanıtı yükleme, kontrol şablonu düzenleme, gelişmiş kullanıcı yönetimi, parola yenileme, risk kayıtları ve kanıt matrisi.
 - Yeni OT ekranlarının tarayıcı görsel kabulü ve gerçek saha pilotu yapılmamıştır.

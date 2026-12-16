@@ -1,0 +1,25 @@
+{
+  "server": "http://127.0.0.1:8000",
+  "switches": [
+    {
+      "asset_code": "PA-IE3300-01",
+      "host": "192.0.2.2",
+      "snmp": {
+        "user": "portatlas-ro",
+        "auth_protocol": "SHA",
+        "auth_key_env": "PA_IE3300_AUTH_KEY",
+        "priv_protocol": "AES128",
+        "priv_key_env": "PA_IE3300_PRIV_KEY"
+      },
+      "port_mode": "if_name",
+      "port_map": {},
+      "ignore_if_prefixes": [
+        "Ap"
+      ],
+      "uplink_ports": [
+        10
+      ],
+      "read_arp": true
+    }
+  ]
+}

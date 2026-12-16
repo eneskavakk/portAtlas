@@ -1,2 +1,3 @@
-# Yalnızca collector makinesinde gerekir; PortAtlas sunucusu bu paketi kullanmaz.
+# Bağımsız collector için SNMPv3 ve AES desteği.
 pysnmp==7.1.34
+cryptography>=43

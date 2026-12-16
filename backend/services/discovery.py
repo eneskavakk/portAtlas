@@ -30,7 +30,7 @@ def normalize_ip(value):
 
 
 # Collector anlık görüntüsünü doğrular, ayrı gözlem tablolarına yazar ve mutabakatı çalıştırır. Açık transaction içinde çağrılır.
-def ingest_run(db, token_id, data):
+def ingest_run(db, token_id, data, scan_target_id=None):
     switch = db.execute("SELECT * FROM devices WHERE asset_code=?", (data.switch_asset_code,)).fetchone()
     require(switch is not None, "Switch kaydı bulunamadı. Collector yapılandırmasındaki varlık kodunu kontrol edin.", 404, "not_found")
     require(switch["device_type"] == "switch" and switch["active"], "Gözlem yalnızca kullanımdaki bir switch için kaydedilir.", 422, "validation_error")
@@ -46,8 +46,8 @@ def ingest_run(db, token_id, data):
     for e in data.endpoints:
         endpoints[(e.port, normalize_mac(e.mac))] = (normalize_ip(e.ip), e.lldp_name.strip())
     stamp = now()
-    run_id = db.execute("INSERT INTO discovery_runs(token_id,switch_id,source,collected_at,received_at,port_count,endpoint_count) VALUES (?,?,?,?,?,?,?)",
-                        (token_id, switch["id"], data.source, data.collected_at.isoformat(), stamp, len(numbers), len(endpoints))).lastrowid
+    run_id = db.execute("INSERT INTO discovery_runs(token_id,switch_id,source,collected_at,received_at,port_count,endpoint_count,scan_target_id) VALUES (?,?,?,?,?,?,?,?)",
+                        (token_id, switch["id"], data.source, data.collected_at.isoformat(), stamp, len(numbers), len(endpoints), scan_target_id)).lastrowid
     db.executemany("INSERT INTO port_observations(run_id,port_number,oper_status,uplink) VALUES (?,?,?,?)",
                    [(run_id, p.number, p.oper_status, int(p.uplink)) for p in data.ports])
     db.executemany("INSERT INTO endpoint_observations(run_id,port_number,mac,ip,lldp_name) VALUES (?,?,?,?,?)",
@@ -124,6 +124,53 @@ def reconcile(db, run_id):
             db.execute("UPDATE reconciliation_items SET still_present=0 WHERE id=?", (item["id"],))
             cleared += 1
     return {"opened": opened, "updated": updated, "cleared": cleared}
+
+
+RUN_SELECT = """SELECT r.id,r.switch_id,d.asset_code switch_code,d.name switch_name,d.model switch_model,
+    r.source,r.collected_at,r.received_at,r.port_count,r.endpoint_count
+    FROM discovery_runs r JOIN devices d ON d.id=r.switch_id"""
+RUN_PAGE_SIZE = 10
+
+
+# Listeyi en yeni çalışma kimliğinde sabitler, otomatik taramalar sayfaları kaydırmaz.
+def run_history(db, page=1, anchor=None, switch_id=None):
+    if anchor is None:
+        anchor = db.execute("SELECT coalesce(max(id),0) FROM discovery_runs").fetchone()[0]
+    where = " WHERE r.id<=?"
+    args = [anchor]
+    if switch_id is not None:
+        where += " AND r.switch_id=?"
+        args.append(switch_id)
+    total = db.execute("SELECT count(*) FROM discovery_runs r" + where, args).fetchone()[0]
+    pages = max(1, (total + RUN_PAGE_SIZE - 1) // RUN_PAGE_SIZE)
+    page = min(page, pages)
+    runs = rows(db, RUN_SELECT + where + " ORDER BY r.id DESC LIMIT ? OFFSET ?",
+                (*args, RUN_PAGE_SIZE, (page - 1) * RUN_PAGE_SIZE))
+    switches = rows(db, """SELECT d.id,d.asset_code FROM devices d WHERE EXISTS
+        (SELECT 1 FROM discovery_runs r WHERE r.switch_id=d.id) ORDER BY d.asset_code""")
+    return {"runs": runs, "switches": switches, "total": total, "page": page, "pages": pages, "anchor": anchor}
+
+
+# Yalnızca seçilen taramanın gözlemlerini okur, bugünkü envanter eşleşmelerini ayrı tutar.
+def run_detail(db, run_id):
+    run = db.execute(RUN_SELECT + " WHERE r.id=?", (run_id,)).fetchone()
+    require(run is not None, "Tarama sonucu bulunamadı.", 404, "not_found")
+    ports = {}
+    for row in rows(db, "SELECT port_number,oper_status,uplink FROM port_observations WHERE run_id=?", (run_id,)):
+        ports[row["port_number"]] = {**row, "uplink": bool(row["uplink"]), "endpoints": []}
+    devices = defaultdict(list)
+    for row in rows(db, """SELECT DISTINCT i.mac,d.id,d.asset_code,d.name FROM network_interfaces i
+            JOIN devices d ON d.id=i.device_id WHERE i.active=1 AND d.active=1
+            AND i.mac IN (SELECT mac FROM endpoint_observations WHERE run_id=?) ORDER BY d.asset_code""", (run_id,)):
+        devices[row.pop("mac")].append(row)
+    for endpoint in rows(db, """SELECT port_number,mac,ip,lldp_name FROM endpoint_observations
+            WHERE run_id=? ORDER BY port_number,mac""", (run_id,)):
+        number = endpoint.pop("port_number")
+        # Kısmi collector görüntüsünde MAC bulunabilir, port durumu ve uplink bilgisi hiç gelmemiş olabilir.
+        port = ports.setdefault(number, {"port_number": number, "oper_status": None, "uplink": None, "endpoints": []})
+        endpoint["current_devices"] = devices.get(endpoint["mac"], [])
+        port["endpoints"].append(endpoint)
+    return {**run, "ports": [ports[key] for key in sorted(ports)]}
 
 
 ITEM_SELECT = """SELECT r.*,s.asset_code switch_code,s.name switch_name,

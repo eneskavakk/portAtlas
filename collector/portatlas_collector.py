@@ -12,9 +12,11 @@ import asyncio
 from datetime import datetime, timezone
 import json
 import os
+import platform
 import re
 import ssl
 import sys
+import threading
 import urllib.error
 import urllib.request
 
@@ -53,7 +55,10 @@ def mac_text(value):
 
 
 # Bridge port numarasını ön panel port numarasına çevirir: varsayılan bridge port; "if_name" ifName'deki son sayıyı kullanır.
-def port_number(base_port, if_index, if_names, mode, port_map):
+def port_number(base_port, if_index, if_names, mode, port_map, ignore_prefixes=()):
+    # Ön panelde olmayan dahili portlar (ör. IE3300 AppGigabitEthernet "Ap1/1") gözlem dışı bırakılır.
+    if ignore_prefixes and if_names.get(if_index, "").startswith(tuple(ignore_prefixes)):
+        return None
     if str(base_port) in port_map:
         return int(port_map[str(base_port)])
     if mode == "if_name":
@@ -69,7 +74,8 @@ def build_snapshot(switch, walks, collected_at=None):
     status = {s[0]: int(v) for oid, v in walks.get("if_oper_status", []) if (s := suffix(oid, OIDS["if_oper_status"]))}
     names = {s[0]: str(v) for oid, v in walks.get("if_name", []) if (s := suffix(oid, OIDS["if_name"]))}
     base_to_if = {s[0]: int(v) for oid, v in walks.get("base_port_if_index", []) if (s := suffix(oid, OIDS["base_port_if_index"]))}
-    base_to_port = {b: port_number(b, i, names, mode, port_map) for b, i in base_to_if.items()}
+    ignore = switch.get("ignore_if_prefixes", [])
+    base_to_port = {b: port_number(b, i, names, mode, port_map, ignore) for b, i in base_to_if.items()}
     ports = []
     for base, number in sorted(base_to_port.items()):
         if number is None:
@@ -124,30 +130,67 @@ def snmp_value(name, value):
         return str(value)
 
 
+_engine_lock = threading.Lock()
+
+
+# Yerel SNMP motorunun başlatılamamasını switch erişim hatalarından ayırır.
+class EngineStartError(RuntimeError):
+    pass
+
+
+# pysnmp 7.1.34 motor kimliğinde bilgisayar adının ilk 16 karakterini tek bayt sayar.
+def create_snmp_engine(hl):
+    with _engine_lock:
+        original = platform.node
+        name = original()
+        if all(ord(char) < 256 for char in name[:16]):
+            return hl.SnmpEngine()
+
+        # UTF-8 baytlarını yalnızca motoru kuran iş parçacığına ve yalnızca kurulum süresince sunar.
+        owner = threading.get_ident()
+        encoded = name.encode("utf-8").decode("latin-1")
+
+        # Diğer iş parçacıklarının bilgisayar adını normal biçimde okumasını sağlar.
+        def engine_node():
+            return encoded if threading.get_ident() == owner else original()
+
+        try:
+            platform.node = engine_node
+            return hl.SnmpEngine()
+        finally:
+            platform.node = original
+
+
 # Tek switch'i SNMPv3 authPriv ile okur. pysnmp yalnızca bu fonksiyonda gerekir; v1/v2c bilinçli olarak desteklenmez.
-async def walk_switch(switch):
+async def walk_switch(switch, auth_key=None, priv_key=None):
     try:
         from pysnmp.hlapi.v3arch import asyncio as hl
     except ImportError:
-        raise SystemExit("SNMP için 'pip install -r requirements-collector.txt' çalıştırın.")
+        raise EngineStartError("SNMP için 'pip install -r requirements-collector.txt' çalıştırın.") from None
     snmp = switch["snmp"]
-    auth_key, priv_key = os.environ.get(snmp["auth_key_env"], ""), os.environ.get(snmp["priv_key_env"], "")
+    if auth_key is None:
+        auth_key = os.getenv(snmp.get("auth_key_env", ""), "")
+    if priv_key is None:
+        priv_key = os.getenv(snmp.get("priv_key_env", ""), "")
     if len(auth_key) < 8 or len(priv_key) < 8:
-        raise SystemExit(f"{switch['asset_code']}: SNMPv3 anahtarları {snmp['auth_key_env']} / {snmp['priv_key_env']} ortam değişkenlerinde bulunamadı.")
+        raise RuntimeError(f"{switch['asset_code']}: SNMPv3 anahtarları {snmp.get('auth_key_env', '')} / {snmp.get('priv_key_env', '')} ortam değişkenlerinde bulunamadı.")
     user = hl.UsmUserData(snmp["user"], auth_key, priv_key,
                           authProtocol=getattr(hl, AUTH[snmp.get("auth_protocol", "SHA256")]),
                           privProtocol=getattr(hl, PRIV[snmp.get("priv_protocol", "AES128")]))
-    engine = hl.SnmpEngine()
+    try:
+        engine = create_snmp_engine(hl)
+    except Exception:
+        raise EngineStartError("Sunucuda SNMP motoru başlatılamadı. Kurulu SNMP paketlerini kontrol edin.") from None
     # Kısa zaman aşımı, tek yeniden deneme ve küçük toplu okuma: switch'in yönetim CPU'su yorulmaz.
-    target = await hl.UdpTransportTarget.create((switch["host"], int(switch.get("port", 161))), timeout=3, retries=1)
     walks = {}
     try:
+        target = await hl.UdpTransportTarget.create((switch["host"], int(switch.get("port", 161))), timeout=3, retries=1)
         for name, oid in OIDS.items():
             if name == "arp" and not switch.get("read_arp", True):
                 continue
             result = []
             async for error, status, _, binds in hl.bulk_walk_cmd(engine, user, target, hl.ContextData(), 0, 10,
-                                                                  hl.ObjectType(hl.ObjectIdentity(oid)), lexicographicMode=False):
+                                                                  hl.ObjectType(hl.ObjectIdentity(oid)), lexicographicMode=False, lookupMib=False):
                 # Switch hiç yanıt vermiyorsa boş görüntü gönderilmez: boş görüntü açık uyuşmazlıkları yanlışlıkla "görülmüyor" yapardı.
                 if error and name == "if_oper_status":
                     raise OSError(f"SNMP yanıtı alınamadı: {error}")
@@ -205,6 +248,8 @@ def main(argv=None):
         for switch in config.get("switches", []):
             try:
                 snapshots.append(build_snapshot(switch, asyncio.run(walk_switch(switch))))
+            except RuntimeError as error:
+                raise SystemExit(str(error)) from None
             except (OSError, TimeoutError) as error:
                 print(f"{switch['asset_code']}: okunamadı ({error})", file=sys.stderr)
     failed = False

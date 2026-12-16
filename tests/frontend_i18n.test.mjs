@@ -41,3 +41,81 @@ test('unavailable storage falls back to Turkish', async () => {
   const fallback = await import('../frontend/js/i18n.js?test=fallback');
   assert.equal(fallback.language, 'tr');
 });
+
+// İngilizce hedef listesinde rol denetimi ve parola alanları günlük kullanıcı akışını korur.
+test('scan targets show translated controls only for managers and never prefill keys', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  globalThis.location = {hash: '#discovery'};
+  const {setSession} = await import('../frontend/js/api.js?v=discovery-1');
+  const {renderDiscovery, discoveryActions} = await import('../frontend/js/discovery.js');
+  const target = {switch_id: 8, id: 1, switch_active: true, switch_code: 'IE3300', host: '192.0.2.1', snmp_port: 161,
+    interval_minutes: 15, last_status: 'never', auth_key_set: true, priv_key_set: false, port_map: {'101':1}, ignore_if_prefixes: ['Ap']};
+  const overview = {counts: {open: 0, not_present: 0, unknown_device: 0, moved: 0, unrecorded: 0, link_down: 0},
+    switches: [{id: 8, asset_code: 'IE3300'}, {id: 9, asset_code: 'SW9'}], items: [], tokens: []};
+  globalThis.fetch = async url => ({ok:true, json: async () => url.endsWith('/targets') ? [target] : overview});
+  setSession({role: 'technician'});
+  const tech = (await renderDiscovery()).html;
+  assert.match(tech, /Automatic scanning/);
+  assert.match(tech, /Not scanned yet/);
+  assert.doesNotMatch(tech, /data-action="scan-/);
+  setSession({role: 'manager'});
+  const html = (await renderDiscovery()).html;
+  for (const text of ['Scan now', 'Edit', 'Delete', 'Add target', 'Last attempt', 'Last success']) assert.ok(html.includes(text), text);
+  const dialog = {querySelectorAll: () => [], querySelector: () => dialog, addEventListener() {}, showModal() {}};
+  globalThis.window = dialog;
+  globalThis.document = dialog;
+  discoveryActions['scan-edit']({dataset: {id: '8'}});
+  assert.equal(dialog.innerHTML.match(/value="" type="password"/g).length, 2);
+  assert.match(dialog.innerHTML, /Configured — type to replace/);
+  assert.match(dialog.innerHTML, /Missing — at least 8 characters/);
+  assert.match(dialog.innerHTML, /101=1/);
+  assert.doesNotMatch(dialog.innerHTML, /undefined/);
+  discoveryActions['scan-add']();
+  assert.match(dialog.innerHTML, /SW9/);
+  assert.doesNotMatch(dialog.innerHTML, /IE3300/);
+});
+
+// Salt okunur sonuç görünümü port kümelerini, geçmiş gezintisini ve güvenli metinleri korur.
+test('scan results include all ports, multiple MACs, filters and safe labels', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  globalThis.location = {hash:'#discovery?view=runs'};
+  const {renderDiscovery} = await import('../frontend/js/discovery.js');
+  const summary = {id:12, switch_id:8, switch_code:'PA-IE3300-01', switch_model:'IE-3300-8U2X', source:'snmp',
+    endpoint_count:2, collected_at:'2026-12-16T10:00:00Z'};
+  const endpoint = {mac:'AA:BB:CC:11:22:33', ip:'192.0.2.20', lldp_name:'<img src=x>', current_devices:[]};
+  const detail = {...summary, ports:[
+    {port_number:1, oper_status:'unknown', endpoints:[]},
+    {port_number:3, oper_status:'down', endpoints:[]},
+    {port_number:10, oper_status:'up', uplink:true, endpoints:[endpoint, {...endpoint, mac:'AA:BB:CC:11:22:44'}]}
+  ]};
+  const history = {runs:[summary], switches:[{id:8,asset_code:'PA-IE3300-01'}], page:1, pages:2, total:12, anchor:12};
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push([url, options.method]);
+    return {ok:true, json:async () => url.endsWith('/12') ? detail : history};
+  };
+  const {html, after} = await renderDiscovery();
+  assert.deepEqual(requests, [['/api/discovery/runs','GET'], ['/api/discovery/runs/12','GET']]);
+  for (const text of ['Scan results','Scan history','Te1/1','Gi1/3','Gi1/10','Uplink','Unknown','Down','Up','Older',
+    'AA:BB:CC:11:22:33','AA:BB:CC:11:22:44','192.0.2.20','&lt;img src=x&gt;','anchor=12&amp;page=2']) assert.ok(html.includes(text), text);
+  assert.doesNotMatch(html, /<img |undefined|scan-now|discovery-decide/);
+  const search = {value:'', addEventListener(_, fn) { this.input = fn; }};
+  const down = {dataset:{status:'down'}, addEventListener(_, fn) {this.click = fn;}, setAttribute() {}};
+  const table = {};
+  globalThis.document = {querySelector: id => ({'#run-search':search, '#run-table':table})[id], querySelectorAll: () => [down]};
+  after();
+  search.value = '22:44';
+  search.input();
+  assert.match(table.innerHTML, /Gi1\/10/);
+  assert.doesNotMatch(table.innerHTML, /Te1\/1/);
+  down.click();
+  assert.match(table.innerHTML, /No ports match/);
+  search.value = '';
+  search.input();
+  assert.match(table.innerHTML, /Gi1\/3/);
+  assert.doesNotMatch(table.innerHTML, /Gi1\/10/);
+  assert.equal(requests.length, 2);
+  history.runs = [];
+  history.total = 0;
+  assert.match((await renderDiscovery()).html, /No scans recorded yet/);
+});

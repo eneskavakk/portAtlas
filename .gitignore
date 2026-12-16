@@ -17,3 +17,16 @@ tmp/
 node_modules/
 portatlas-connection-inventory.csv
 docs/
+
+# Bu bilgisayara özel laboratuvar ayarları ve gerçek cihaz gözlemleri
+lab/collector-token.txt
+lab/collector.ie3300.json
+lab/sample-ie3300.json
+lab/IE3300_TARAMA_TESTI.md
+lab/setup-ethernet.ps1
+lab/CODEX_GOREV.md
+*.db-wal
+*.db-shm
+secret.key
+.env.*
+!.env.example
