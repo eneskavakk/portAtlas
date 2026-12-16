@@ -23,6 +23,11 @@ class TargetInput(Input):
     read_arp: bool = True
     interval_minutes: int = Field(default=15, ge=1, le=1440)
     enabled: bool = False
+    # Port açma/kapatma için okuma kullanıcısından ayrı SNMPv3 yazma kullanıcısı; boş anahtar önceki değeri korur.
+    port_control: bool = False
+    write_user: str = Field(default="", max_length=32)
+    write_auth_key: SecretStr = SecretStr("")
+    write_priv_key: SecretStr = SecretStr("")
     version: int | None = Field(default=None, ge=1)
 
     # IPv4 veya DNS adı bekler, adres aralıklarını ve çoklu yayın adreslerini reddeder.
@@ -41,12 +46,18 @@ class TargetInput(Input):
         raise ValueError("Tek bir switch yönetim adresi girin.")
 
     # Boş anahtar önceki değeri korur, yeni anahtarın çevresindeki boşluklar da değere dahildir.
-    @field_validator("auth_key", "priv_key")
+    @field_validator("auth_key", "priv_key", "write_auth_key", "write_priv_key")
     @classmethod
     def key_length(cls, key):
         if key and len(key) < 8:
             raise ValueError("SNMP anahtarı en az 8 karakter olmalıdır.")
         return key
+
+
+# Port açma/kapatma isteği: hedef durum ve zorunlu gerekçe.
+class PortAdminInput(Input):
+    enabled: bool
+    reason: str = Field(min_length=3, max_length=2000)
 
 
 # Bir switch portunun çalışma anındaki link durumu; uplink işareti collector tarafından verilir.

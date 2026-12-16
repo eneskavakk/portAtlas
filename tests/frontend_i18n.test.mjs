@@ -65,7 +65,8 @@ test('scan targets show translated controls only for managers and never prefill 
   globalThis.window = dialog;
   globalThis.document = dialog;
   discoveryActions['scan-edit']({dataset: {id: '8'}});
-  assert.equal(dialog.innerHTML.match(/value="" type="password"/g).length, 2);
+  assert.equal(dialog.innerHTML.match(/value="" type="password"/g).length, 4);
+  assert.match(dialog.innerHTML, /Enable port shutdown\/no shutdown/);
   assert.match(dialog.innerHTML, /Configured — type to replace/);
   assert.match(dialog.innerHTML, /Missing — at least 8 characters/);
   assert.match(dialog.innerHTML, /101=1/);
@@ -79,6 +80,8 @@ test('scan targets show translated controls only for managers and never prefill 
 test('scan results include all ports, multiple MACs, filters and safe labels', async () => {
   globalThis.localStorage = {getItem: () => 'en'};
   globalThis.location = {hash:'#discovery?view=runs'};
+  const {setSession} = await import('../frontend/js/api.js?v=discovery-1');
+  setSession({role: 'technician'});
   const {renderDiscovery} = await import('../frontend/js/discovery.js');
   const summary = {id:12, switch_id:8, switch_code:'PA-IE3300-01', switch_model:'IE-3300-8U2X', source:'snmp',
     endpoint_count:2, collected_at:'2026-12-16T10:00:00Z'};
@@ -118,4 +121,34 @@ test('scan results include all ports, multiple MACs, filters and safe labels', a
   history.runs = [];
   history.total = 0;
   assert.match((await renderDiscovery()).html, /No scans recorded yet/);
+});
+
+// Port kontrolü yalnızca sorumluya ve hedefte açıksa görünür; uplink portu kapatılamaz, kapatılan port açılabilir.
+test('port control buttons respect role, target setting and uplink protection', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  globalThis.location = {hash:'#discovery?view=runs'};
+  const {setSession} = await import('../frontend/js/api.js?v=discovery-1');
+  const {renderDiscovery} = await import('../frontend/js/discovery.js');
+  const summary = {id:12, switch_id:8, switch_code:'PA-IE3300-01', switch_model:'IE-3300-8U2X', source:'snmp', endpoint_count:0, collected_at:'2026-12-16T10:00:00Z'};
+  const detail = {...summary, ports:[
+    {port_number:3, oper_status:'up', endpoints:[]},
+    {port_number:4, oper_status:'down', endpoints:[]},
+    {port_number:10, oper_status:'up', uplink:true, endpoints:[]}]};
+  const history = {runs:[summary], switches:[{id:8,asset_code:'PA-IE3300-01'}], page:1, pages:1, total:1, anchor:12};
+  const target = {switch_id:8, switch_active:true, port_control:true, uplink_ports:[10]};
+  const actions = [{port_number:4, action:'disable', status:'ok', actor_name:'Ayşe', created_at:'2026-12-16T11:00:00Z'}];
+  globalThis.fetch = async url => ({ok:true, json:async () => url.endsWith('/port-actions') ? actions : url.endsWith('/targets') ? [target] : url.endsWith('/12') ? detail : history});
+  setSession({role: 'manager'});
+  const html = (await renderDiscovery()).html;
+  assert.match(html, /Port control/);
+  assert.match(html, /data-action="port-admin" data-switch="8" data-port="3" data-enable="false"/);
+  assert.doesNotMatch(html, /data-port="10" data-enable="false"/);
+  assert.doesNotMatch(html, /data-port="4" data-enable="false"/);
+  assert.match(html, /data-port="4" data-enable="true"/);
+  assert.match(html, /Shut down from PortAtlas · Ayşe/);
+  target.port_control = false;
+  assert.doesNotMatch((await renderDiscovery()).html, /port-admin/);
+  setSession({role: 'technician'});
+  target.port_control = true;
+  assert.doesNotMatch((await renderDiscovery()).html, /port-admin/);
 });

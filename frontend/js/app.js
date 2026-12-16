@@ -1,7 +1,7 @@
 // Ana arayüz: oturum, hash tabanlı yönlendirme, ekran üretimi ve ortak işlem olayları.
 import { t as tr, msg, locale, languageToggle, initializeLanguage } from './i18n.js?v=discovery-1';
 import { configureOt, renderOt, otActions } from './ot.js?v=discovery-1';
-import { configureDiscovery, renderDiscovery, discoveryActions } from './discovery.js?v=results-1';
+import { configureDiscovery, renderDiscovery, discoveryActions } from './discovery.js?v=port-control-1';
 import { api, session, setSession } from './api.js?v=discovery-1';
 import { e, labels, date, badge, empty, heading, button, select, input, textarea, toast, table, modal } from './ui.js?v=discovery-1';
 

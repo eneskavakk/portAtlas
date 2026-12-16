@@ -26,10 +26,10 @@ INVALID = "Geçerli port veya MAC bilgisi alınamadı. Port eşlemesini kontrol 
 
 # Kilit yalnızca çalışan hedefler kümesine erişimi korur, farklı switch'ler birbirini beklemez.
 @contextmanager
-def reserve(db_path, target_id):
+def reserve(db_path, target_id, message="Bu switch zaten taranıyor."):
     key = (Path(db_path).resolve(), target_id)
     with _guard:
-        require(key not in _running, "Bu switch zaten taranıyor.")
+        require(key not in _running, message)
         _running.add(key)
     try:
         yield

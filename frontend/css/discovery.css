@@ -81,3 +81,9 @@ td.wrap{white-space:normal;min-width:220px;font-size:11px;color:#55707a}
   .run-history,.run-tools{display:none}
   .run-detail td,.run-detail th{padding:6px;font-size:10px}
 }
+
+/* Port kontrolü: kapatma düğmesi ve son işlem notu dikkat rengiyle ayrılır. */
+.run-detail .port-off{color:#993e2c;border-color:#d9a497}
+.run-detail .port-admin-last{display:block;font-size:10px;margin-top:4px;color:#5c6670;white-space:normal;max-width:170px}
+.run-detail .port-admin-last.port-admin-disable{color:#993e2c;font-weight:600}
+.discovery-summary.port-admin-disable{border-left:3px solid #993e2c;padding-left:10px}

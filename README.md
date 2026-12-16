@@ -195,6 +195,16 @@ Uygulama içi okumada sunucu switch yönetim ağına erişir ve anahtarları ç�
 
 `if_name` ile Te1/1, Te1/2 ve Gi1/3–Gi1/10 sırasıyla 1–10 olur. `Ap` ön eki dahili Ap1/1’i dışarıda tutar. Uplink 10’dur. SNMP için switch ACL’sinde izinli bir kaynak adresi ve yönetim ağına bağlantı gerekir. [Laboratuvar test adımları](lab/IE3300_TARAMA_TESTI.example.md).
 
+**Port açma/kapatma (isteğe bağlı).** Hedef ayarlarında **Port aç/kapat yetkisini etkinleştir** seçilirse IT/OT sorumlusu **Tarama sonuçları** ekranından bir portu kapatabilir veya açabilir. PortAtlas bunu SNMPv3 SET ile `IF-MIB::ifAdminStatus` üzerinden yapar (`shutdown` / `no shutdown`). Bu iş için okuma kullanıcısından ayrı bir SNMPv3 yazma kullanıcısı gerekir. Yazma kullanıcısı aynı doğrulama ve şifreleme protokollerini kullanır ve switch'te yalnızca ifAdminStatus'a yazabilecek şekilde sınırlandırılmalıdır. Kurallar:
+
+- Uplink portları kapatılamaz.
+- Gerekçe ve onay zorunludur.
+- Her deneme, başarısız olanlar da, `port_admin_actions` tablosuna ve denetim günlüğüne yazılır.
+- Sonuç switch'ten tekrar okunarak doğrulanır.
+- PortAtlas `write memory` yapmaz; switch yeniden başlatılırsa değişiklik geri alınır.
+
+İlgili uçlar `POST /api/discovery/targets/{switch_id}/ports/{number}/admin` (`{"enabled": false, "reason": "…"}`) ve `GET /api/discovery/targets/{switch_id}/port-actions`. [IE-3300 yazma kullanıcısı kurulumu ve test adımları](lab/IE3300_PORT_KONTROL.example.md).
+
 ```mermaid
 flowchart LR
   SW["Switch'ler<br/>MAC tablosu, LLDP,<br/>port durumu, ARP"] -- "SNMPv3 salt-okunur" --> COL["Collector<br/>(OT ağında)"]
@@ -401,7 +411,7 @@ Bu proje dürüst olmayı hedefler; yapmadıkları:
 
 - **Standart uygunluğu kararı vermez.** SL değerlerini insan girer ve onaylar. Uygulama sertifikasyon sonucu veya uyum yüzdesi üretmez.
 - **Otomatik risk → SL üretimi yoktur.**
-- **Uç cihazlara ağ taraması, firewall kuralı uygulama veya cihaz yapılandırması yoktur.** Keşif yalnızca switch'lerden salt-okunur veri okur. Conduit kaydı gerçek bir bağlantı veya uygulanmış kural iddiası değildir.
+- **Uç cihazlara ağ taraması, firewall kuralı uygulama veya cihaz yapılandırması yoktur.** Keşif yalnızca switch'lerden salt-okunur veri okur. Switch'e tek yazma işlemi, açıkça etkinleştirilmiş hedeflerde ayrı kullanıcıyla yapılan port açma/kapatmadır. Conduit kaydı gerçek bir bağlantı veya uygulanmış kural iddiası değildir.
 - **Keşif, switch’in sunduğu tablo verileriyle sınırlıdır.** Otomatik testler SNMP yanıtlarını taklit eder. Gerçek cihazlarda erişim izinleri ve port eşlemeleri ayrıca doğrulanmalıdır. Seri konsol üzerinden zamanlanmış tarama yoktur. MAC tablosunun yaşlanması tek başına kalem açmaz.
 - SL-C (ürün kapasitesi) tutulmaz.
 - Henüz yok: kontrollü toplu CSV aktarımı, dosya/fotoğraf kanıtı yükleme, kontrol şablonu düzenleme, gelişmiş kullanıcı yönetimi, parola yenileme, risk kayıtları ve kanıt matrisi.
