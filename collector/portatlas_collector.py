@@ -1,5 +1,6 @@
 # PortAtlas collector: yönetilebilir switch'lerden salt-okunur SNMPv3 verisi okur ve PortAtlas'a gözlem olarak gönderir.
 # Uç cihazlara (PLC, HMI, robot) hiçbir paket göndermez; yalnızca yapılandırmadaki switch yönetim adresleriyle konuşur.
+# Tek yazma işlemi set_port_admin'dir: sunucu tarafından, ayrı yazma kullanıcısıyla ve yalnızca ifAdminStatus için çağrılır.
 """Kullanım:
     python -m collector.portatlas_collector --config collector.json            # tüm switch'leri bir kez oku ve gönder
     python -m collector.portatlas_collector --config collector.json --dry-run  # göndermeden anlık görüntüyü yazdır
@@ -20,7 +21,7 @@ import threading
 import urllib.error
 import urllib.request
 
-# Okunan MIB nesneleri. Tamamı standart ve salt-okunurdur; collector SET işlemi yapmaz.
+# Okunan MIB nesneleri. Tamamı standart ve salt-okunurdur; collector komutu SET işlemi yapmaz.
 OIDS = {
     "if_oper_status": "1.3.6.1.2.1.2.2.1.8",          # IF-MIB::ifOperStatus (1 up, 2 down)
     "if_name": "1.3.6.1.2.1.31.1.1.1.1",              # IF-MIB::ifName
@@ -33,6 +34,9 @@ OIDS = {
     "lldp_name": "1.0.8802.1.1.2.1.4.1.1.9",          # LLDP-MIB::lldpRemSysName
 }
 LEARNED = 3
+IF_ADMIN_STATUS = "1.3.6.1.2.1.2.2.1.7"               # IF-MIB::ifAdminStatus (1 up, 2 down); port açma/kapatmada yazılır
+ADMIN_STATES = {1: "up", 2: "down", 3: "testing"}
+OPER_STATES = {1: "up", 2: "down"}
 AUTH = {"SHA": "usmHMACSHAAuthProtocol", "SHA256": "usmHMAC192SHA256AuthProtocol", "SHA512": "usmHMAC384SHA512AuthProtocol"}
 PRIV = {"AES128": "usmAesCfb128Protocol", "AES256": "usmAesCfb256Protocol"}
 
@@ -65,6 +69,16 @@ def port_number(base_port, if_index, if_names, mode, port_map, ignore_prefixes=(
         match = re.search(r"(\d+)\D*$", if_names.get(if_index, ""))
         return int(match.group(1)) if match else None
     return base_port
+
+
+# Ön panel port numarasını ifIndex'e çevirir; taramadaki eşlemeyle aynı kuralı kullanır, belirsiz eşlemede None döner.
+def if_index_for_port(switch, walks, number):
+    mode, port_map = switch.get("port_mode", "bridge_port"), switch.get("port_map", {})
+    names = {s[0]: str(v) for oid, v in walks.get("if_name", []) if (s := suffix(oid, OIDS["if_name"]))}
+    base_to_if = {s[0]: int(v) for oid, v in walks.get("base_port_if_index", []) if (s := suffix(oid, OIDS["base_port_if_index"]))}
+    ignore = switch.get("ignore_if_prefixes", [])
+    found = {i for b, i in base_to_if.items() if port_number(b, i, names, mode, port_map, ignore) == number}
+    return found.pop() if len(found) == 1 else None
 
 
 # SNMP yürüyüş sonuçlarından PortAtlas anlık görüntüsü üretir. Ağ erişimi yoktur; testler bu fonksiyonu doğrudan besler.
@@ -204,6 +218,57 @@ async def walk_switch(switch, auth_key=None, priv_key=None):
     if not walks.get("if_oper_status") or not walks.get("base_port_if_index"):
         raise OSError("Port durumu veya bridge port tablosu okunamadı; görüntü gönderilmedi.")
     return walks
+
+
+# Ön panel portunu SNMPv3 SET ile yönetimsel olarak açar (enable=True) veya kapatır, ardından durumu tekrar okur.
+# Uplink ve yetki denetimi çağıran sunucudadır; burada yalnızca tek ifAdminStatus nesnesi yazılır.
+async def set_port_admin(switch, number, enable, auth_key, priv_key):
+    try:
+        from pysnmp.hlapi.v3arch import asyncio as hl
+    except ImportError:
+        raise EngineStartError("SNMP için 'pip install -r requirements-collector.txt' çalıştırın.") from None
+    snmp = switch["snmp"]
+    user = hl.UsmUserData(snmp["user"], auth_key, priv_key,
+                          authProtocol=getattr(hl, AUTH[snmp.get("auth_protocol", "SHA256")]),
+                          privProtocol=getattr(hl, PRIV[snmp.get("priv_protocol", "AES128")]))
+    try:
+        engine = create_snmp_engine(hl)
+    except Exception:
+        raise EngineStartError("Sunucuda SNMP motoru başlatılamadı. Kurulu SNMP paketlerini kontrol edin.") from None
+    try:
+        target = await hl.UdpTransportTarget.create((switch["host"], int(switch.get("port", 161))), timeout=3, retries=1)
+        walks = {}
+        for name in ("if_name", "base_port_if_index"):
+            result = []
+            async for error, status, _, binds in hl.bulk_walk_cmd(engine, user, target, hl.ContextData(), 0, 10,
+                                                                  hl.ObjectType(hl.ObjectIdentity(OIDS[name])), lexicographicMode=False, lookupMib=False):
+                if error:
+                    raise OSError(f"SNMP yanıtı alınamadı: {error}")
+                if status:
+                    break
+                result += [(str(oid), snmp_value(name, value)) for oid, value in binds]
+            walks[name] = result
+        if_index = if_index_for_port(switch, walks, number)
+        if if_index is None:
+            raise LookupError(f"Port {number} switch arayüzleriyle eşleştirilemedi.")
+        error, status, _, _ = await hl.set_cmd(engine, user, target, hl.ContextData(),
+                                               hl.ObjectType(hl.ObjectIdentity(f"{IF_ADMIN_STATUS}.{if_index}"), hl.Integer32(1 if enable else 2)),
+                                               lookupMib=False)
+        if error:
+            raise OSError(f"SNMP yanıtı alınamadı: {error}")
+        if status:
+            # noAccess/notWritable/authorizationError: kullanıcının yazma görünümü bu nesneyi kapsamıyor.
+            raise PermissionError(f"Switch yazma isteğini reddetti: {status.prettyPrint()}")
+        error, status, _, binds = await hl.get_cmd(engine, user, target, hl.ContextData(),
+                                                   hl.ObjectType(hl.ObjectIdentity(f"{IF_ADMIN_STATUS}.{if_index}")),
+                                                   hl.ObjectType(hl.ObjectIdentity(f"{OIDS['if_oper_status']}.{if_index}")), lookupMib=False)
+        admin = oper = None
+        if not error and not status:
+            values = [snmp_value("", value) for _, value in binds]
+            admin, oper = (v if isinstance(v, int) else None for v in values)
+    finally:
+        engine.close_dispatcher()
+    return {"if_index": if_index, "admin_status": ADMIN_STATES.get(admin, "unknown"), "oper_status": OPER_STATES.get(oper, "unknown")}
 
 
 # Anlık görüntüyü Bearer token ile PortAtlas'a gönderir; sunucunun JSON yanıtını döndürür.

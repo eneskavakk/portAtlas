@@ -32,12 +32,12 @@ def cipher():
 # Şifreli değerleri de dışarıya vermeden hedefi JSON yanıtına ve denetim kaydına hazırlar.
 def public(row):
     data = dict(row)
-    for field in ("auth_key", "priv_key"):
-        data[field + "_set"] = bool(data.pop(field + "_enc"))
+    for field in ("auth_key", "priv_key", "write_auth_key", "write_priv_key"):
+        data[field + "_set"] = bool(data.pop(field + "_enc", None))
     for field, column in (("port_map", "port_map_json"), ("ignore_if_prefixes", "ignore_prefixes_json"), ("uplink_ports", "uplink_ports_json")):
         data[field] = json.loads(data.pop(column))
-    for field in ("enabled", "read_arp", "switch_active"):
-        data[field] = bool(data[field])
+    for field in ("enabled", "read_arp", "switch_active", "port_control"):
+        data[field] = bool(data.get(field))
     return data
 
 
@@ -71,27 +71,35 @@ def save_target(db, switch_id, data, actor):
     require(set(data.uplink_ports).union(data.port_map.values()) <= ports,
             "Uplink ve eşleme için switch üzerinde kayıtlı portları seçin.", 422, "validation_error")
     require(len(set(data.port_map.values())) == len(data.port_map), "Aynı porta birden fazla eşleme yapılamaz.", 422, "validation_error")
-    auth = old["auth_key_enc"] if old else None
-    priv = old["priv_key_enc"] if old else None
-    if data.auth_key or data.priv_key:
-        box = cipher()
-        if data.auth_key:
-            auth = box.encrypt(data.auth_key.get_secret_value().encode()).decode()
-        if data.priv_key:
-            priv = box.encrypt(data.priv_key.get_secret_value().encode()).decode()
+    keys = {}
+    for field in ("auth_key", "priv_key", "write_auth_key", "write_priv_key"):
+        keys[field] = old[field + "_enc"] if old else None
+        value = getattr(data, field)
+        if value:
+            keys[field] = cipher().encrypt(value.get_secret_value().encode()).decode()
+    auth, priv = keys["auth_key"], keys["priv_key"]
     require(not data.enabled or (auth and priv), "Otomatik tarama için iki SNMP anahtarını da tanımlayın.", 422, "validation_error")
+    write_user = data.write_user.strip()
+    if data.port_control:
+        require(write_user and keys["write_auth_key"] and keys["write_priv_key"],
+                "Port kontrolü için yazma kullanıcısını ve iki yazma anahtarını da tanımlayın.", 422, "validation_error")
+        require(write_user != data.snmp_user.strip(), "Yazma kullanıcısı okuma kullanıcısından farklı olmalıdır.", 422, "validation_error")
     stamp = now()
     db.execute("""INSERT INTO scan_targets(switch_id,host,snmp_port,snmp_user,auth_protocol,priv_protocol,auth_key_enc,priv_key_enc,
-        port_mode,port_map_json,ignore_prefixes_json,uplink_ports_json,read_arp,interval_minutes,enabled,created_by,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        port_mode,port_map_json,ignore_prefixes_json,uplink_ports_json,read_arp,interval_minutes,enabled,
+        port_control,write_user,write_auth_key_enc,write_priv_key_enc,created_by,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(switch_id) DO UPDATE SET host=excluded.host,snmp_port=excluded.snmp_port,snmp_user=excluded.snmp_user,
         auth_protocol=excluded.auth_protocol,priv_protocol=excluded.priv_protocol,auth_key_enc=excluded.auth_key_enc,
         priv_key_enc=excluded.priv_key_enc,port_mode=excluded.port_mode,port_map_json=excluded.port_map_json,
         ignore_prefixes_json=excluded.ignore_prefixes_json,uplink_ports_json=excluded.uplink_ports_json,read_arp=excluded.read_arp,
-        interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,updated_at=excluded.updated_at,version=version+1""",
+        interval_minutes=excluded.interval_minutes,enabled=excluded.enabled,port_control=excluded.port_control,
+        write_user=excluded.write_user,write_auth_key_enc=excluded.write_auth_key_enc,write_priv_key_enc=excluded.write_priv_key_enc,
+        updated_at=excluded.updated_at,version=version+1""",
         (switch_id, data.host, data.snmp_port, data.snmp_user, data.auth_protocol, data.priv_protocol, auth, priv,
          data.port_mode, json.dumps(data.port_map), json.dumps(data.ignore_if_prefixes), json.dumps(data.uplink_ports),
-         data.read_arp, data.interval_minutes, data.enabled, actor, stamp, stamp))
+         data.read_arp, data.interval_minutes, data.enabled, data.port_control, write_user,
+         keys["write_auth_key"], keys["write_priv_key"], actor, stamp, stamp))
     result = by_switch(db, switch_id)
     audit(db, "scan_target", result["id"], "update" if old else "create", public(old) if old else None, result,
           "Tarama ayarları kaydedildi", actor)

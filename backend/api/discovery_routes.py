@@ -4,10 +4,10 @@ import secrets
 from fastapi import APIRouter, Depends, Query, Request
 from backend.api.routes import database, authenticated, manager, get_record, audit
 from backend.db.database import now, rows, transaction
-from backend.discovery_schemas import RunInput, TokenInput, DecisionInput, TargetInput
+from backend.discovery_schemas import RunInput, TokenInput, DecisionInput, TargetInput, PortAdminInput
 from backend.errors import require
 from backend.security import token_hash
-from backend.services import discovery, scanner, scan_targets
+from backend.services import discovery, scanner, scan_targets, port_control
 from backend.services.connections import apply_connection_change
 
 router = APIRouter(prefix="/api/discovery", tags=["Discovery"])
@@ -51,6 +51,19 @@ def put_target(switch_id: int, data: TargetInput, user=Depends(manager), db=Depe
 def scan_now(switch_id: int, request: Request, user=Depends(manager), db=Depends(database)):
     target = scan_targets.by_switch(db, switch_id)
     return scanner.scan_target(request.app.state.db_path, target["id"], user["id"])
+
+
+# Portu switch üzerinde yönetimsel olarak açar veya kapatır; yalnızca sorumlu, gerekçeyle ve uplink dışında.
+@router.post("/targets/{switch_id}/ports/{number}/admin")
+def port_admin(switch_id: int, number: int, data: PortAdminInput, request: Request, user=Depends(manager)):
+    require(0 < number <= 1024, "Port switch kaydında bulunamadı.", 404, "not_found")
+    return port_control.apply(request.app.state.db_path, switch_id, number, data.enabled, data.reason.strip(), user["id"])
+
+
+# Switch'teki port açma/kapatma geçmişi; oturum açmış herkes okuyabilir.
+@router.get("/targets/{switch_id}/port-actions")
+def port_actions(switch_id: int, user=Depends(authenticated), db=Depends(database)):
+    return port_control.history(db, switch_id)
 
 
 # Hedefi geçmiş çalışmaları silmeden kaldırır.

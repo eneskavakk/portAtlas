@@ -1,6 +1,6 @@
 // Keşif geçmişi yalnızca kayıtlı gözlemleri okur, switch'e yeni istek göndermez.
 import { t as tr, locale } from './i18n.js?v=discovery-1';
-import { api } from './api.js?v=discovery-1';
+import { api, session } from './api.js?v=discovery-1';
 import { e, empty, heading, table, labels } from './ui.js?v=discovery-1';
 
 const stamp = new Intl.DateTimeFormat(locale(), {dateStyle:'medium', timeStyle:'medium', timeZone:'Europe/Istanbul'});
@@ -39,6 +39,29 @@ function portLabel(run, number) {
   return String(number).padStart(2, '0');
 }
 
+// Port kontrolü yalnızca sorumluya ve hedefte etkinleştirilmişse gösterilir; yetkiyi sunucu ayrıca denetler.
+let control = null;
+
+// Son başarılı işleme göre portun kapatılmış olup olmadığını ve kimin yaptığını özetler.
+function lastAction(number) {
+  const last = control?.actions.find(a => a.port_number === number && a.status === 'ok');
+  if (!last) return '';
+  const text = last.action === 'disable' ? tr('PortAtlas’tan kapatıldı') : tr('PortAtlas’tan açıldı');
+  return `<small class="port-admin-last port-admin-${e(last.action)}">${e(text)} · ${e(last.actor_name)} · ${stamp.format(new Date(last.created_at))}</small>`;
+}
+
+// Uplink portlarında yalnızca açma sunulur; kapatma sunucuda da reddedilir.
+function adminButtons(run, p) {
+  const label = `${run.switch_code} / ${portLabel(run, p.port_number)}`;
+  const last = control.actions.find(a => a.port_number === p.port_number && a.status === 'ok');
+  const disabledByUs = last?.action === 'disable';
+  const attrs = enable => `data-action="port-admin" data-switch="${run.switch_id}" data-port="${p.port_number}" data-enable="${enable}" data-label="${e(label)}"`;
+  const off = control.uplinks.has(p.port_number) ? '' : `<button class="button port-off" ${attrs(false)}>${e(tr('Kapat'))}</button>`;
+  // Açma yalnızca PortAtlas'tan kapatılmış veya bağlantısı düşük görünen portta sunulur.
+  const on = disabledByUs || p.oper_status === 'down' ? `<button class="button" ${attrs(true)}>${e(tr('Aç'))}</button>` : '';
+  return `<div class="scan-actions">${disabledByUs ? '' : off}${on}</div>`;
+}
+
 // Bir porttaki tüm MAC adreslerini kendi IP ve LLDP bilgileriyle aynı satırda tutar.
 function portRows(run, p) {
   const state = p.oper_status || 'missing';
@@ -46,11 +69,12 @@ function portRows(run, p) {
   const uplink = p.uplink ? '<small class="run-uplink">Uplink</small>' : '';
   const observations = p.endpoints.length ? p.endpoints : [null];
   const first = `<td rowspan="${observations.length}"><strong class="mono">${e(name)}</strong>${uplink}</td>
-    <td rowspan="${observations.length}"><span class="run-state run-${e(state)}">${e(states[state])}</span></td>`;
+    <td rowspan="${observations.length}"><span class="run-state run-${e(state)}">${e(states[state])}</span>${lastAction(p.port_number)}</td>`;
+  const admin = control ? `<td rowspan="${observations.length}">${adminButtons(run, p)}</td>` : '';
   return observations.map((item, i) => {
     const devices = item?.current_devices.map(d => `<a class="record-link" href="#device/${d.id}">${e(d.asset_code)}<small>${e(d.name)}</small></a>`).join('') || '';
     return `<tr>${i === 0 ? first : ''}<td class="mono">${e(item?.mac || '—')}</td><td class="mono">${e(item?.ip || '—')}</td>
-      <td class="run-name">${e(item?.lldp_name || '—')}</td><td class="run-name">${devices || '—'}</td></tr>`;
+      <td class="run-name">${e(item?.lldp_name || '—')}</td><td class="run-name">${devices || '—'}</td>${i === 0 ? admin : ''}</tr>`;
   }).join('');
 }
 
@@ -69,7 +93,9 @@ function matchesPort(run, p, state, query) {
 function portTable(run, state = 'all', query = '') {
   const ports = run.ports.filter(p => matchesPort(run, p, state, query));
   if (!ports.length) return empty(tr('Bu filtreye uyan port yok.'));
-  return table(['Port', tr('Durum'), 'MAC', 'IP', tr('LLDP adı'), tr('Güncel envanter')], ports.map(p => portRows(run, p)).join(''));
+  const headers = ['Port', tr('Durum'), 'MAC', 'IP', tr('LLDP adı'), tr('Güncel envanter')];
+  if (control) headers.push(tr('Port kontrolü'));
+  return table(headers, ports.map(p => portRows(run, p)).join(''));
 }
 
 // Anlık görüntünün zamanını, kaynağını ve port sayılarını gösterir.
@@ -87,6 +113,7 @@ function detailPanel(run) {
     <input type="search" id="run-search" aria-label="${e(tr('Portlarda ara'))}" placeholder="${e(tr('Port, MAC, IP veya cihaz ara'))}"></div>
     <div id="run-table">${portTable(run)}</div>
     <p class="panel-note">${e(tr('Çizgi (—) o alanda veri olmadığını gösterir. Güncel envanter, gözlenen MAC adresinin bugünkü kaydıdır.'))}</p>
+    ${control ? `<p class="panel-note">${e(tr('Port kontrolü switch’e anlık komut gönderir; yukarıdaki durum seçili taramadaki gözlemdir. Güncel durumu görmek için yeniden tarayın.'))}</p>` : ''}
   </section>`;
 }
 
@@ -121,6 +148,12 @@ export async function renderRunHistory(params) {
   const switchId = Number(query.get('switch_id'));
   const selected = Number(params.get('run')) || history.runs[0]?.id;
   const run = selected && history.runs.some(r => r.id === selected) ? await api('/discovery/runs/' + selected) : null;
+  control = null;
+  if (run && session?.role === 'manager') {
+    const targets = await api('/discovery/targets');
+    const target = targets.find(t => t.switch_id === run.switch_id && t.port_control && t.switch_active);
+    if (target) control = {uplinks: new Set(target.uplink_ports), actions: await api(`/discovery/targets/${run.switch_id}/port-actions`)};
+  }
   const latest = resultsLink({switch_id:switchId});
   const actions = `<div class="heading-actions"><a href="#discovery" class="button">← ${e(tr('Keşif'))}</a>
     <a class="button primary" href="${e(latest)}" ${location.hash === latest ? 'data-action="retry"' : ''}>${e(tr('Son taramayı göster'))}</a></div>`;

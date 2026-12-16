@@ -3,7 +3,7 @@ import { t as tr, msg } from './i18n.js?v=discovery-1';
 import { api, session } from './api.js?v=discovery-1';
 import { e, date, badge, empty, heading, button, select, input, textarea, table, modal, toast, labels } from './ui.js?v=discovery-1';
 
-import { renderRunHistory, resultsLink } from './discovery_runs.js?v=results-1';
+import { renderRunHistory, resultsLink } from './discovery_runs.js?v=port-control-1';
 
 Object.assign(labels, {
   moved: tr('Yer değişmiş'), unrecorded: tr('Kayıtsız bağlantı'), unknown_device: tr('Tanımsız cihaz'), link_down: tr('Kopuk bağlantı'),
@@ -124,7 +124,8 @@ function targetRow(t) {
     ${button(busy ? states.running : tr('Şimdi tara'), 'scan-now', attrs + (t.switch_active ? '' : ' disabled'))}
     <button class="button" data-action="scan-edit" ${attrs} ${t.switch_active ? '' : 'disabled'}>${e(tr('Düzenle'))}</button>
     <button class="button scan-remove" data-action="scan-delete" ${attrs}>${e(tr('Sil'))}</button></div></td>` : '';
-  const keyState = t.auth_key_set && t.priv_key_set ? tr('Anahtarlar tanımlı') : tr('Anahtar eksik');
+  const keyState = (t.auth_key_set && t.priv_key_set ? tr('Anahtarlar tanımlı') : tr('Anahtar eksik'))
+    + (t.port_control ? ' · ' + tr('Port kontrolü açık') : '');
   return `<tr><td><a class="record-link mono" href="#switch/${t.switch_id}">${e(t.switch_code)}</a><small class="mono">${e(t.host)}:${t.snmp_port}</small></td>
     <td>${e(!t.switch_active ? tr('Kullanım dışı') : t.enabled ? tr('Etkin') : tr('Kapalı'))} · ${t.interval_minutes} ${e(tr('dk'))}<small>${e(keyState)}</small></td>
     <td>${t.last_attempt_at ? date(t.last_attempt_at) : '—'}<small>${e(tr('Son başarı'))} · ${lastSuccess}</small></td>
@@ -180,7 +181,12 @@ function editTarget(t = {}) {
     + input('uplink_ports', tr('Uplink portları'), t.uplink_ports?.join(', '), 'placeholder="9, 10"')
     + input('interval_minutes', tr('Aralık (dakika)'), t.interval_minutes ?? 15, 'type="number" min="1" max="1440" required')
     + `<label class="checkbox-label"><input type="checkbox" name="read_arp" ${t.read_arp !== false ? 'checked' : ''}>${e(tr('ARP tablosunu oku'))}</label>
-      <label class="checkbox-label full"><input type="checkbox" name="enabled" ${t.enabled ? 'checked' : ''}>${e(tr('Otomatik taramayı etkinleştir'))}</label>`;
+      <label class="checkbox-label full"><input type="checkbox" name="enabled" ${t.enabled ? 'checked' : ''}>${e(tr('Otomatik taramayı etkinleştir'))}</label>`
+    + `<p class="full panel-note">${e(tr('Port kontrolü, okuma kullanıcısından ayrı ve yalnızca ifAdminStatus yazabilen bir SNMPv3 kullanıcısı ister. Uplink portları kapatılamaz.'))}</p>
+      <label class="checkbox-label full"><input type="checkbox" name="port_control" ${t.port_control ? 'checked' : ''}>${e(tr('Port aç/kapat yetkisini etkinleştir'))}</label>`
+    + input('write_user', tr('SNMPv3 yazma kullanıcısı'), t.write_user, 'maxlength="32" autocomplete="off"')
+    + passwordField('write_auth_key', tr('Yazma kimlik doğrulama anahtarı'), t.write_auth_key_set)
+    + passwordField('write_priv_key', tr('Yazma şifreleme anahtarı'), t.write_priv_key_set);
   const dialog = modal(t.id ? tr('Hedefi düzenle') : tr('Hedef ekle'), fields, async form => {
     const { switch_id, ...body } = form;
     body.version = t.version;
@@ -188,6 +194,7 @@ function editTarget(t = {}) {
     body.interval_minutes = Number(form.interval_minutes);
     body.enabled = form.enabled === 'on';
     body.read_arp = form.read_arp === 'on';
+    body.port_control = form.port_control === 'on';
     body.port_map = parsePortMap(form.port_map);
     body.ignore_if_prefixes = listValues(form.ignore_if_prefixes);
     const uplinks = listValues(form.uplink_ports);
@@ -220,7 +227,26 @@ async function removeTarget(target) {
   await refresh();
 }
 
+// Portu switch üzerinde kapatır/açar; gerekçe ve etki onayı zorunludur, sonuç tekrar okunan durumla bildirilir.
+function portAdmin(target) {
+  const {switch: switchId, port: number, label, enable} = target.dataset;
+  const enabling = enable === 'true';
+  const warning = enabling
+    ? tr('Port switch üzerinde yeniden açılır (no shutdown). Bağlı cihaz ağa geri döner.')
+    : tr('Port switch üzerinde kapatılır (shutdown). Bağlı makine ağ bağlantısını hemen kaybeder; üretim durabilir. Değişiklik switch yeniden başlatılırsa geri alınır.');
+  const fields = `<div class="full discovery-summary port-admin-${enabling ? 'enable' : 'disable'}"><p><strong>${e(label)}</strong> · ${e(enabling ? tr('Portu aç') : tr('Portu kapat'))}</p><p class="muted">${e(warning)}</p></div>`
+    + textarea('reason', tr('Gerekçe'), '', 'required minlength="3"')
+    + `<label class="checkbox-label full"><input type="checkbox" name="confirm" required>${e(tr('Etkisini kontrol ettim, işlemi onaylıyorum.'))}</label>`;
+  modal(enabling ? tr('Portu aç') : tr('Portu kapat'), fields, async form => {
+    const result = await api(`/discovery/targets/${switchId}/ports/${number}/admin`, {method: 'POST', body: {enabled: enabling, reason: form.reason}});
+    const link = {up: tr('Bağlı'), down: tr('Bağlantı yok')}[result.oper_status] || tr('Bilinmiyor');
+    toast(`${label}: ${enabling ? tr('Port açıldı.') : tr('Port kapatıldı.')} ${tr('Bağlantı durumu')}: ${link}`);
+    await refresh();
+  });
+}
+
 export const discoveryActions = {
+  'port-admin': portAdmin,
   'scan-add': () => editTarget(),
   'scan-edit': target => editTarget(data.targets.find(t => t.switch_id === Number(target.dataset.id))),
   'scan-now': scanNow,
