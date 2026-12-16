@@ -168,3 +168,13 @@ test('topology escapes observed data and separates inventory from observations',
   assert.match(portView(s,p,[]),/net-incident/);
   assert.doesNotMatch(portView(s,{...p,incident_id:7},[]),/net-incident/);
 });
+
+test('a switch uplink opens the downstream switch and does not count as a machine',async()=>{
+  const {diagram}=await import('../frontend/js/network.js');
+  const p={id:1,number:1,asset_code:'SW-B',connection_id:1,device_id:2,device_type:'switch',cable_label:'KBL-0100',
+    endpoints:[],uplink:true,health:{state:'missing'}};
+  const html=diagram([{id:1,asset_code:'SW-A',ports:[p]}]);
+  assert.match(html,/#switch\/2/);
+  assert.match(html,/1 switch · 0 /);
+  assert.match(diagram([{id:3,asset_code:'PA-IE3300-01',ports:[]}],'ie3300'),/PA-IE3300-01/);
+});
