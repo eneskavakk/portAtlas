@@ -354,6 +354,16 @@ flowchart TB
 
 Python 3.11+ gerekir. Node veya frontend derlemesi gerekmez.
 
+### Çift tıklayarak başlatma
+
+Windows’ta [PortAtlas.bat](PortAtlas.bat), macOS’te [PortAtlas.command](PortAtlas.command) dosyasına çift tıklayın. Dosyayı proje klasöründe tutun. İlk açılışta sanal ortam hazırlanır ve gerekli paketler yüklenir. Bu adım için internet bağlantısı gerekebilir.
+
+Varsayılan `data/portatlas.db` yoksa ilk açılışta VLAN’lı fabrika demosu oluşturulur. Sonraki açılışlarda kayıtlarınız korunur. `PORTATLAS_DB` ile özel bir yol seçtiğinizde örnek veri eklenmez.
+
+Sunucu hazır olduğunda [PortAtlas](http://127.0.0.1:8000/) tarayıcıda açılır. Tekrar çift tıklarsanız çalışan uygulama açılır. Kullanım sırasında terminal penceresini açık tutun. Durdurmak için pencerede **Ctrl+C** tuşlarına basın.
+
+### Elle kurulum
+
 ```bash
 git clone https://github.com/eneskavakk/portAtlas.git
 cd portAtlas
@@ -375,7 +385,7 @@ Sonraki açılışlarda `./run.sh` yeterlidir.
 | `admin` | IT/OT sorumlusu | `PortAtlas2026!` |
 | `teknisyen` | Saha teknisyeni | `PortAtlas2026!` |
 
-Bu hesaplar yalnızca `demo` komutuyla, boş veritabanında oluşur.
+Bu hesaplar demo kurulumu sırasında oluşturulur.
 
 **Demo olmadan kurulum:**
 
@@ -404,7 +414,7 @@ python -m scripts.manage discovery-demo
 | `PORTATLAS_SECRET_KEY` | `data/secret.key` | Fernet biçiminde ana anahtar |
 | `PORTATLAS_SCHEDULER` | `true` | Otomatik switch taramasını çalıştırır |
 | `PORTATLAS_SECURE_COOKIE` | `false` | HTTPS arkasında `true` yapın |
-| `PORTATLAS_PORT` | `8000` | `run.sh` portu |
+| `PORTATLAS_PORT` | `8000` | Yerel başlatıcıların kullanacağı port |
 
 **Yedek:** `python -m scripts.manage backup --output yedek.db` (hedef yeni dosya olmalı; mevcut dosyanın üzerine yazmaz, yedeğin bütünlüğünü kontrol eder).
 
