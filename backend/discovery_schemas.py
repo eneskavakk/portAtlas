@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from ipaddress import IPv4Address
 import re
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from backend.schemas import Input
 
 
@@ -80,12 +80,34 @@ class PortCounters(Input):
     rx_broadcast: HighCounter | None = None
 
 
+class VlanMembership(Input):
+    id: int = Field(strict=True, ge=1, le=4094)
+    name: str = Field(default="", max_length=64)
+    tagged: bool = Field(strict=True)
+
+
+class PortVlan(Input):
+    mode: Literal["access", "trunk"]
+    members: list[VlanMembership] = Field(min_length=1, max_length=4094)
+
+    @model_validator(mode="after")
+    def validate_members(self):
+        if len({v.id for v in self.members}) != len(self.members):
+            raise ValueError("Aynı VLAN bir portta yalnızca bir kez tanımlanabilir.")
+        if self.mode == "access" and (len(self.members) != 1 or self.members[0].tagged):
+            raise ValueError("Access portu tek bir etiketsiz VLAN taşımalıdır.")
+        if sum(not v.tagged for v in self.members) > 1:
+            raise ValueError("Bir portta en fazla bir etiketsiz VLAN olabilir.")
+        return self
+
+
 # Bir switch portunun çalışma anındaki link durumu; uplink işareti collector tarafından verilir.
 class PortObservation(Input):
     number: int = Field(gt=0, le=1024)
     oper_status: Literal["up", "down", "unknown"]
     uplink: bool = False
     counters: PortCounters | None = None
+    vlan: PortVlan | None = None
     neighbor: str = Field(default="", max_length=255)
 
 
@@ -104,6 +126,17 @@ class RunInput(Input):
     collected_at: datetime
     ports: list[PortObservation] = Field(default_factory=list, max_length=1024)
     endpoints: list[EndpointObservation] = Field(default_factory=list, max_length=8192)
+
+    @field_validator("ports")
+    @classmethod
+    def consistent_vlans(cls, ports):
+        names = {}
+        for port in ports:
+            if port.vlan:
+                for member in port.vlan.members:
+                    if member.name and names.setdefault(member.id, member.name) != member.name:
+                        raise ValueError("Aynı taramada bir VLAN için farklı adlar girilemez.")
+        return ports
 
     # Saat dilimi olmayan zaman, farklı collector saatleri arasında karşılaştırılamaz.
     @field_validator("collected_at")

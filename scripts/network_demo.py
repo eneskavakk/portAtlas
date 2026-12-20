@@ -12,6 +12,7 @@ from scripts.lab_ie3300 import add_profile
 from scripts.manage import seed_demo
 from scripts.seed_mock import SWITCHES, seed_mock
 from scripts.seed_ot import seed_ot
+from scripts.seed_vlan import apply_demo_vlans
 
 SAMPLES = 24
 SCENARIOS = {
@@ -109,6 +110,7 @@ def add_measurements(db, manager, *, include_base=False):
         collected = end - timedelta(minutes=15*(SAMPLES-1-i))
         for code, ports in inventory.items():
             ingest_run(db, token, snapshot(code, ports, i, collected))
+    apply_demo_vlans(db)
     print(f"{len(inventory)} switch için {SAMPLES*len(inventory)} temsili tarama eklendi.")
 
 

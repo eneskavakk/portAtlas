@@ -281,3 +281,19 @@ def test_history_permissions(app, c):
             response = viewer.get(path)
             assert response.status_code == 200
             assert not any(field in response.text for field in [tok, "token_id", "token_hash", "auth_key", "priv_key"])
+
+
+def test_vlan_topology_is_scoped_to_latest_observation(c):
+    tok = token(c)
+    members = [{"id": vid, "name": name, "tagged": True} for vid, name in [(10, "Üretim"), (20, "Bakım")]]
+    port = {"number": 1, "oper_status": "up", "uplink": True, "vlan": {"mode": "trunk", "members": members}}
+    body = snapshot(ports=[port], endpoints=[])
+    run = post_run(c, tok, body).json()["run_id"]
+    assert c.get("/api/network").json()[0]["ports"][0]["vlan"] == port["vlan"]
+    assert post_run(c, tok, snapshot(ports=[{"number": 1, "oper_status": "up"}], endpoints=[])).status_code == 201
+    assert c.get("/api/network").json()[0]["ports"][0]["vlan"] is None
+    assert c.get(f"/api/discovery/runs/{run}").json()["ports"][0]["vlan"] == port["vlan"]
+    for mode, ids, tagged in [("access", [10, 20], False), ("trunk", [10, 10], True),
+                              ("access", [0], False), ("trunk", [4095], True), ("access", [10], True)]:
+        port["vlan"] = {"mode": mode, "members": [{"id": n, "tagged": tagged} for n in ids]}
+        assert post_run(c, tok, body).status_code == 422

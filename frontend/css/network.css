@@ -98,3 +98,69 @@
   .net-node a{max-width:100%}
   .net-node small{white-space:normal;overflow-wrap:anywhere}
 }
+
+/* Fiziksel bağlantılar ve aynı portları kullanan VLAN'lar */
+.net-modes{display:inline-flex;padding:3px;background:#edf3f4;border-radius:7px;border:1px solid #d7e4e6}
+.net-modes a{padding:8px 15px;font-size:12px;line-height:18px;font-weight:650;color:#46636d;border-radius:5px}
+.net-modes a[aria-current]{color:white;background:var(--navy)}
+.vc-teal{--vlan:#08786b;--tint:#def3ec;--mark:#41caba}
+.vc-blue{--vlan:#245da9;--tint:#e6f0ff;--mark:#7bb5ff}
+.vc-brown{--vlan:#91530a;--tint:#fef0d3;--mark:#efb76a}
+.vc-purple{--vlan:#724499;--tint:#f3ebfb;--mark:#cbb2f1}
+.vc-rose{--vlan:#a53a5e;--tint:#fbe4ee;--mark:#f89ab6}
+.vc-slate{--vlan:#465567;--tint:#e9eef3;--mark:#b5c7d9}
+.vlan-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:0 22px 15px}
+.vlan-filters:empty{display:none}
+.vlan-filter{border-radius:20px;padding:7px 14px;border:1px solid var(--border);background:white;color:var(--navy);font-weight:600;font-size:12px}
+.vlan-filter:hover,.vlan-filter[aria-pressed=true]{border-color:var(--vlan,var(--navy));background:var(--tint,#eaf1f4);color:var(--vlan,var(--navy))}
+.vlan-filter:not([data-vid="0"]):before,.vlan-key span:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--vlan)}
+.vlan-key{display:grid;gap:6px;font-size:13px;margin:12px 0}
+.vlan-key span:before{background:var(--mark)}
+.vlan-tree .net-branch{--wire:var(--vlan);min-height:104px}
+.vlan-tree .net-node{border-right:4px solid var(--vlan)}
+.vlan-tree .net-node .vlan-tags{flex-direction:row;justify-content:start;gap:4px;flex-wrap:wrap;margin:4px 0}
+.vlan-tag{font:600 10px/1.6 var(--mono);color:var(--vlan);background:var(--tint);padding:1px 6px;border-radius:4px}
+.vlan-tag.vlan-other{background:#edf1f4;color:#536976}
+.vlan-tree .net-wire b{color:var(--wire)}
+.vlan-tree .net-branches{padding-left:11%}
+.vlan-tree .net-branches:before,.vlan-trunk .net-wire:before{display:none}
+.vlan-routes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.vlan-routes path,.trunk-lane path{fill:none;stroke:var(--vlan);stroke-width:2}
+.vlan-routes circle{fill:var(--vlan);stroke:white;stroke-width:1.5}
+.vlan-group .net-branch:after{border-color:var(--vlan)}
+.vlan-group .net-branch:first-child:after{top:50%}
+.vlan-group .net-branch:only-child:after{display:none}
+.trunk-group{--vlan:#425c6b}
+.vlan-trunk .net-wire{height:auto;grid-template-columns:42% minmax(0,1fr);grid-template-rows:1fr 1fr;padding:4px 0}
+.vlan-trunk .net-wire b{align-self:end;background:var(--navy);color:white;border-radius:6px 6px 0 0;padding:7px 4px 3px;font-size:11px}
+.vlan-trunk .net-wire>span:first-of-type{align-self:start;background:var(--navy);color:#cce1e7;border-radius:0 0 6px 6px;padding:2px 4px 7px}
+.vlan-trunk .trunk-lanes{grid-area:1/2/3/3;position:relative;display:grid;align-items:center;padding:0;overflow:visible}
+.trunk-lane svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.vlan-trunk .trunk-lane{display:grid;justify-items:center;padding:0}
+.trunk-lane .vlan-tag{position:relative;z-index:2;border:1px solid var(--vlan);line-height:18px}
+.trunk-lane.is-muted path{stroke:#a3b5bc;stroke-dasharray:4 3}
+.trunk-lane.is-muted .vlan-tag{border-color:#b8c8ce}
+.trunk-lane:not(.is-muted) svg{z-index:1}
+.vlan-trunk .net-wire:after{z-index:3}
+.vlan-tree .net-node{margin:5px 0}
+@media(max-width:700px){
+  .net-modes{flex:1}
+  .net-modes a{flex:1;text-align:center}
+  .vlan-filters{padding:0 12px 12px;gap:5px}
+  .vlan-filter{padding:7px 9px;font-size:11px}
+  .vlan-tree .net-wire b{padding:0 4px}
+  .vlan-tree .net-branch{min-height:124px}
+  .vlan-tree .net-branches{padding-left:28px}
+  .vlan-routes circle{r:3px}
+  .vlan-trunk.vlan-branch{grid-template-columns:52% minmax(0,1fr)}
+  .vlan-trunk .net-wire b{font-size:10px;padding:5px 2px 2px}
+  .vlan-trunk .trunk-lane .vlan-tag{font-size:9px;padding:0 3px}
+}
+
+.vlan-summary{column-gap:20px}
+.vlan-summary span{white-space:nowrap}
+.vlan-summary b{margin-right:3px}
+@media(max-width:540px){
+  .vlan-summary{column-gap:14px}
+  .vlan-summary span:first-child{width:100%}
+}

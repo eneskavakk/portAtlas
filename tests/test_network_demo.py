@@ -48,3 +48,55 @@ def test_network_demo_guards(tmp_path):
         db.execute("DELETE FROM settings WHERE key='demo'")
         with pytest.raises(SystemExit):
             add_measurements(db, 1)
+
+
+def test_vlan_memberships_and_existing_mock_backfill(tmp_path):
+    from scripts.seed_vlan import seed_vlan
+    path = tmp_path / "factory.db"
+    seed_network(path)
+    with closing_connection(path) as db:
+        switches = network(db)
+        affected = [s for s in switches if any(p["vlan"] for p in s["ports"])]
+        by_code = {s["asset_code"]: s for s in affected}
+        assert len(by_code) == 12 and "PA-IE3300-01" not in by_code
+        core = {p["neighbor"]: p["vlan"] for p in by_code["SW-CORE-01"]["ports"] if p["vlan"]}
+        assert len(core) == 11
+        assert [v["id"] for v in core["SW-MON1-01"]["members"]] == [10, 20, 30, 40]
+        for code, trunk in core.items():
+            ports = by_code[code]["ports"]
+            uplink, = [p for p in ports if p["uplink"]]
+            assert uplink["vlan"] == trunk and trunk["mode"] == "trunk"
+            assert all(v["tagged"] for v in trunk["members"])
+            access_ids = set()
+            for port in ports:
+                if port["uplink"]:
+                    continue
+                if port["ip"] or port["endpoints"]:
+                    assert port["vlan"]
+                if port["vlan"]:
+                    member, = port["vlan"]["members"]
+                    assert not member["tagged"]
+                    access_ids.add(member["id"])
+                    for ip in [port["ip"], *(e["ip"] for e in port["endpoints"])]:
+                        if ip:
+                            assert ip.startswith(f"192.168.{member['id']}.")
+            assert access_ids == {v["id"] for v in trunk["members"]}
+        memberships = {p["number"]: (p["vlan"]["mode"], [v["id"] for v in p["vlan"]["members"]])
+                       for p in by_code["SW-BOYA-01"]["ports"] if p["vlan"]}
+        assert memberships == {2: ("access", [10]), 3: ("access", [10]), 5: ("access", [20]),
+                               6: ("access", [20]), 15: ("trunk", [10, 20])}
+        assert db.execute("SELECT count(*) FROM port_observations WHERE vlan_json IS NOT NULL").fetchone()[0] == 77 * 24
+        # İlk sürümde yalnızca boyahane üyelikleri vardı ve FRN-002 eski IP bloğundaydı.
+        db.execute("""UPDATE port_observations SET vlan_json=NULL WHERE run_id NOT IN
+            (SELECT id FROM discovery_runs WHERE switch_id=?)""", (by_code["SW-BOYA-01"]["id"],))
+        for table in ("network_interfaces", "endpoint_observations", "interface_sightings"):
+            db.execute(f"UPDATE {table} SET ip='192.168.20.151' WHERE ip='192.168.10.151'")
+    assert seed_vlan(path) == 11 * 24
+    assert seed_vlan(path) == 0
+    with closing_connection(path) as db:
+        assert network(db) == switches
+        assert db.execute("SELECT count(*) FROM interface_sightings WHERE ip='192.168.10.151'").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM endpoint_observations WHERE ip='192.168.10.151'").fetchone()[0] == 24
+        db.execute("DELETE FROM settings WHERE key='demo'")
+    with pytest.raises(SystemExit):
+        seed_vlan(path)

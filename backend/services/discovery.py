@@ -1,5 +1,6 @@
 # Switch gözlemlerini alan ve kayıtla karşılaştıran mutabakat motoru; yetkili kayıtları değiştirmez.
 from collections import defaultdict
+import json
 import ipaddress
 import re
 from backend.db.database import now, rows
@@ -158,7 +159,8 @@ def run_detail(db, run_id):
     ports = {}
     for row in rows(db, "SELECT * FROM port_observations WHERE run_id=?", (run_id,)):
         ports[row["port_number"]] = {"port_number": row["port_number"], "oper_status": row["oper_status"],
-            "uplink": bool(row["uplink"]), "endpoints": [], "health": port_health.unpack(row)}
+            "uplink": bool(row["uplink"]), "endpoints": [], "health": port_health.unpack(row),
+            "vlan": json.loads(row["vlan_json"]) if row["vlan_json"] else None}
     devices = defaultdict(list)
     for row in rows(db, """SELECT DISTINCT i.mac,d.id,d.asset_code,d.name FROM network_interfaces i
             JOIN devices d ON d.id=i.device_id WHERE i.active=1 AND d.active=1

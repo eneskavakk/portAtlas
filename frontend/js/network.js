@@ -28,8 +28,64 @@ const distinct = ports => new Set(ports.filter(p=>p.device_type!=='switch').map(
 const total = switches => switches.flatMap(s=>s.ports);
 const option = (value,text,selected) => `<option value="${e(value)}" ${selected?'selected':''}>${e(text)}</option>`;
 
-function toolbar(switches, id, map) {
+// Aynı VLAN numarası farklı switch'lerde farklı adlarla tanımlanabilir.
+function vlanList(ports) {
+  const names = new Map();
+  for(const p of ports) for(const v of p.vlan?.members || []) {
+    if(!names.has(v.id)) names.set(v.id, new Set());
+    if(v.name) names.get(v.id).add(v.name);
+  }
+  return [...names].sort(([a],[b])=>a-b).map(([id,set])=>({id,name:set.size===1?[...set][0]:''}));
+}
+
+const vlanColor = id => ['teal','blue','brown','purple','rose','slate'][(id%10+Math.floor(id/10)+5)%6];
+const vlanLabel = v => 'VLAN '+v.id+(v.name?' · '+v.name:'');
+const mapUrl = (id, vlan, vid=0) => {
+  const query=new URLSearchParams();
+  if(vlan)query.set('view','vlan');
+  if(id)query.set('switch',id);
+  if(vlan && vid)query.set('vlan',vid);
+  return '#topology'+(query.size?'?'+query:'');
+};
+
+function mapModes(id,vlan) {
+  return `<nav class="net-modes" aria-label="${t('Topoloji görünümü','Topology view')}">
+    <a href="${mapUrl(id,false)}" ${!vlan?'aria-current="page"':''}>${t('Fiziksel','Physical')}</a>
+    <a href="${mapUrl(id,true)}" ${vlan?'aria-current="page"':''}>VLAN</a></nav>`;
+}
+
+function vlanFilters(groups, selected) {
+  return [ {id:0}, ...groups ].map(v=>`<button type="button" data-vid="${v.id}"
+    class="vlan-filter ${v.id?'vc-'+vlanColor(v.id):''}" aria-pressed="${v.id===selected}">
+    ${v.id?e(vlanLabel(v)):t('Tümü','All')}</button>`).join('');
+}
+
+function vlanTag(v, selected) {
+  return `<span class="vlan-tag vc-${vlanColor(v.id)} ${selected && selected!==v.id?'vlan-other':''}"
+    title="${e(vlanLabel(v))} · ${v.tagged?t('Etiketli','Tagged'):t('Etiketsiz','Untagged')}">VLAN ${v.id}</span>`;
+}
+
+// Hatlar aynı fiziksel porta bağlanır. Kalabalık trunk'larda seçili VLAN her zaman çizilir.
+const laneLimit=4;
+function trunkLanes(members, selected) {
+  const sorted=[...members].sort((a,b)=>a.id-b.id);
+  const lanes=sorted.slice(0,laneLimit);
+  if(selected && !lanes.some(v=>v.id===selected))lanes[lanes.length-1]=sorted.find(v=>v.id===selected);
+  const height=lanes.length*36;
+  const center=height/2;
+  return `<span class="trunk-lanes" style="height:${height}px">${lanes.map((v,i)=>{
+    const y=i*36+18;
+    const start=center+(y-center)*16/Math.max(36,height-36);
+    return `<span class="trunk-lane vc-${vlanColor(v.id)} ${selected && selected!==v.id?'is-muted':''}">
+      <svg aria-hidden="true" viewBox="0 0 100 ${height}" preserveAspectRatio="none">
+        <path d="M0 ${start} C12 ${start} 10 ${y} 28 ${y} H72 C90 ${y} 88 ${center} 100 ${center}" vector-effect="non-scaling-stroke"/>
+      </svg>${vlanTag(v,selected)}</span>`;
+  }).join('')}</span>`;
+}
+
+function toolbar(switches, id, map, vlan) {
   return `<div class="net-tools">
+    ${map?mapModes(id,vlan):''}
     <select aria-label="Switch" id="net-switch">${option('',t('Tüm switch’ler','All switches'),!id)}
     ${switches.map(s=>option(s.id,s.asset_code,s.id===id)).join('')}</select>
     <input type="search" id="net-search" placeholder="${t('Makine, kablo, IP, MAC veya port','Machine, cable, IP, MAC or port')}" aria-label="${t('Ağda ara','Search network')}">
@@ -43,17 +99,23 @@ function toolbar(switches, id, map) {
   </div>`;
 }
 
-function matches(s,p,query,filter,map) {
+function matches(s,p,query,filter,map,vid=null) {
   const observed = p.endpoints.length || p.neighbor || p.uplink;
-  if (map && !(recorded(p) || observed || attention(p))) return false;
+  if (vid!==null) {
+    if(!p.vlan || (vid && !p.vlan.members.some(v=>v.id===vid)))return false;
+  } else if (map && !(recorded(p) || observed || attention(p))) return false;
   if (filter==='alerts' && !attention(p) || filter==='registered' && !recorded(p)
       || filter==='observed' && !observed || filter==='active' && p.oper_status!=='up') return false;
+  if(vid!==null && (p.vlan.mode.includes(query) || p.vlan.members.some(v=>vlanLabel(v).toLowerCase().includes(query))))return true;
   return !query || [s.asset_code,s.location,p.zone,p.cable_label,p.asset_code,p.device_name,p.mac,p.ip,
     p.neighbor,'port '+title(p.number), ...p.endpoints.flatMap(d=>[d.mac,d.ip,d.lldp_name,d.asset_code])]
     .some(v=>v && v.toLowerCase().includes(query));
 }
 
-function branch(s,p,observedOnly) {
+function branch(s,p,observedOnly,vid) {
+  const vlan=vid!==null;
+  const trunk=vlan && p.vlan.mode==='trunk';
+  const color=vlan?'vc-'+vlanColor(p.vlan.members[0].id):'';
   const h = p.health;
   const macs = p.endpoints.map(d=>d.mac);
   const mismatch = !p.uplink && macs.length && p.mac && !macs.includes(p.mac.toUpperCase());
@@ -62,43 +124,106 @@ function branch(s,p,observedOnly) {
   const unknown = !p.uplink && macs.length<=4 && p.endpoints.some(d=>d.match==='unknown');
   const showRecord = recorded(p) && !observedOnly;
   const node = showRecord ? p.asset_code : single?.asset_code || p.neighbor || single?.lldp_name || (p.uplink?'Uplink':macs[0]) || t('Kayıtsız port','Unregistered port');
-  const info = showRecord ? [p.interface_name,p.zone,p.criticality==='high'?t('Yüksek kritiklik','High criticality'):null].filter(Boolean).join(' · ')
+  const trunkInfo = trunk && p.vlan.members.every(v=>v.tagged) ? t('Etiketli trafik','Tagged traffic') :
+    t('Etiketsiz VLAN mevcut','Untagged VLAN present');
+  const info = trunk ? (showRecord?p.interface_name:trunkInfo) :
+    showRecord ? [p.interface_name,p.zone,p.criticality==='high'?t('Yüksek kritiklik','High criticality'):null].filter(Boolean).join(' · ')
     : p.uplink ? t('Uplink gözlemi','Observed uplink') : t('Gözlem','Observation');
-  const wireText = showRecord ? p.cable_label : p.uplink ? 'Uplink' : t('Gözlem','Observation');
+  const wireText = showRecord ? p.cable_label : trunk ? p.vlan.members.length+' VLAN' : p.uplink ? 'Uplink' : t('Gözlem','Observation');
   const warning = alarm(h) ? states[h.state] :
     seenElsewhere ? t('Farklı port','Different port') : unknown ? t('Tanımsız cihaz','Unknown device') :
     mismatch ? t('Farklı MAC','Different MAC') :
     p.oper_status==='down'?t('Bağlantı yok','Down'):attention(p)?states[h.state]:'';
-  const observed = p.uplink ? [p.neighbor,macs.length+' MAC'].filter(Boolean).join(' · ') :
+  const observed = trunk ? '' : p.uplink ? [p.neighbor,macs.length+' MAC'].filter(Boolean).join(' · ') :
     p.endpoints.map(d=>[d.mac,d.ip].filter(Boolean).join(' · ')).join(', ') || p.neighbor;
-  return `<div class="net-branch ${showRecord?'':'net-dashed'} ${warning?'net-caution':''}">
+  return `<div class="net-branch ${vlan?'vlan-branch '+(trunk?'vlan-trunk':color):''} ${showRecord?'':'net-dashed'} ${warning?'net-caution':''}">
     <a class="net-wire" href="${route(s,p)}" title="${e(wireText)} · ${link(p)} · ${states[h.state]}">
-      <b>Port ${title(p.number)}</b><span>${e(wireText)}</span></a>
+      <b>Port ${title(p.number)}${vlan?' · '+(trunk?'Trunk':'Access'):''}</b><span>${e(wireText)}</span>
+      ${trunk?trunkLanes(p.vlan.members,vid):''}</a>
     <div class="net-node" data-zone="${(p.zone_id || 0)%4}">
       <div><a class="mono" href="${showRecord?(p.device_type==='switch'?'#switch/':'#device/')+p.device_id:single?.device_id?'#device/'+single.device_id:route(s,p)}">${e(node)}</a>
       ${warning?`<a href="${route(s,p)}" class="net-warn">${e(warning)}</a>`:''}</div>
+      ${vlan && (!trunk || p.vlan.members.length>laneLimit)?'<div class="vlan-tags">'+p.vlan.members.map(v=>vlanTag(v,vid)).join('')+'</div>':''}
       <small>${e(info)} ${p.incidents && showRecord?' · '+p.incidents+' '+t('açık arıza','open incidents'):''}</small>
       ${observed?`<small class="mono" title="${e(observed)}">${e(observed)}</small>`:''}
     </div></div>`;
 }
 
-export function diagram(switches, query='', filter='all') {
+function vlanBranches(s, shown, observedOnly, vid) {
+  const access=new Map(), trunks=[];
+  for(const p of shown) {
+    if(p.vlan.mode==='trunk'){trunks.push(p); continue;}
+    const id=p.vlan.members[0].id;
+    if(!access.has(id))access.set(id,[]);
+    access.get(id).push(p);
+  }
+  const groups=[...access].map(([id,ports])=>({color:'vc-'+vlanColor(id),ports}));
+  if(trunks.length)groups.splice(Math.ceil(groups.length/2),0,{color:'trunk-group',ports:trunks});
+  const paths=groups.map(g=>`<g class="${g.color}"><path/><circle r="4"/></g>`).join('');
+  return `<svg class="vlan-routes" aria-hidden="true">${paths}</svg>`+groups.map(g=>
+    `<div class="vlan-group ${g.color}">${g.ports.map(p=>branch(s,p,observedOnly,vid)).join('')}</div>`
+  ).join('');
+}
+
+// Ölçüleri çizim alanına göre hesapla. Yakınlaştırma ve satır kaymaları bağlantıları koparmasın.
+function trackVlanRoutes(tree) {
+  const hub=tree.querySelector('.net-hub'), svg=tree.querySelector('.vlan-routes');
+  const groups=[...tree.querySelectorAll('.vlan-group')];
+  function trace(){
+    const box=svg.getBoundingClientRect(), source=hub.getBoundingClientRect();
+    if(!box.width || !box.height)return;
+    const stacked=source.bottom<=box.top+1;
+    svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
+    groups.forEach((group,i)=>{
+      const first=group.firstElementChild.getBoundingClientRect();
+      const last=group.lastElementChild.getBoundingClientRect();
+      const x=first.left-box.left+1, y=(first.top+first.bottom+last.top+last.bottom)/4-box.top;
+      const fraction=(i+1)/(groups.length+1);
+      const startY=stacked?0:source.top-box.top+source.height*fraction;
+      const startX=stacked?x*(1-(i+.5)/groups.length):0;
+      const radius=Math.min(6,x-startX);
+      const path=stacked?`M${startX} 0 V${y-radius} Q${startX} ${y} ${startX+radius} ${y} H${x}`:
+        `M0 ${startY} C${x*.6} ${startY} ${x*.4} ${y} ${x} ${y}`;
+      const line=svg.children[i];
+      line.firstElementChild.setAttribute('d',path);
+      line.lastElementChild.setAttribute('cx',startX);
+      line.lastElementChild.setAttribute('cy',startY);
+    });
+  }
+  const observer=new ResizeObserver(trace);
+  for(const el of [hub,svg,...groups])observer.observe(el);
+  return observer;
+}
+
+export function diagram(switches, query='', filter='all', vid=null) {
+  const vlan=vid!==null;
+  if(vlan && !switches.some(s=>s.ports.some(p=>p.vlan)))return empty(t(
+    'Bu seçimde VLAN üyeliği bulunamadı. Diğer switch’leri görmek için “Tüm switch’ler” seçeneğini kullanın.',
+    'No VLAN membership data for this selection. Select All switches to see other switches.'));
   return switches.map(s=>{
-    const shown = s.ports.filter(p=>matches(s,p,query,filter,true));
+    const shown = s.ports.filter(p=>matches(s,p,query,filter,true,vid));
+    if(vlan){
+      if(!shown.length)return '';
+      const order=p=>p.vlan.mode==='trunk'?4095:p.vlan.members[0].id;
+      shown.sort((a,b)=>order(a)-order(b)||a.number-b.number);
+    }
     const switchMatch = [s.asset_code,s.name,s.location].some(v=>v?.toLowerCase().includes(query));
     if (!shown.length && (!switchMatch || filter!=='all')) return '';
     const connected = s.ports.filter(recorded);
     const switchesBelow = connected.filter(p=>p.device_type==='switch').length;
-    return `<section class="net-tree">
+    const groups=vlan?vlanList(s.ports):[];
+    return `<section class="net-tree ${vlan?'vlan-tree':''}">
       <div class="net-hub">
         <small>${e(s.location)} · ${s.ports.length} port</small>
         <a href="${switchLink(s)}" class="mono">${e(s.asset_code)}</a>
-        <p>${switchesBelow?switchesBelow+' switch · ':''}${distinct(connected)} ${t('makine','machines')} · ${distinct(connected.filter(p=>p.criticality==='high'))} ${t('kritik','critical')}</p>
+        ${vlan?`<div class="vlan-key">${groups.map(v=>`<span class="vc-${vlanColor(v.id)}">${e(vlanLabel(v))}</span>`).join('')}</div>
+        <p>${shown.filter(p=>p.vlan.mode==='access').length} access · ${shown.filter(p=>p.vlan.mode==='trunk').length} trunk</p>`:
+        `<p>${switchesBelow?switchesBelow+' switch · ':''}${distinct(connected)} ${t('makine','machines')} · ${distinct(connected.filter(p=>p.criticality==='high'))} ${t('kritik','critical')}</p>`}
         <small>${source(s)}</small>
         ${s.last_status==='error'?`<strong>${t('Son tarama başarısız','Last scan failed')}</strong>`:''}
         <a class="net-hub-link" href="#health?switch=${s.id}">${healthTitle} ↗</a>
       </div>
-      <div class="net-branches">${shown.map(p=>branch(s,p,filter==='observed')).join('') ||
+      <div class="net-branches">${vlan?vlanBranches(s,shown,filter==='observed',vid):shown.map(p=>branch(s,p,filter==='observed',vid)).join('') ||
         empty(t('Kayıtlı bağlantı veya gözlem yok.','No registered links or observations.'))}</div>
     </section>`;
   }).join('') || empty(t('Eşleşme yok.','No matches.'));
@@ -181,28 +306,56 @@ export function portView(s,p,history) {
 export async function renderNetwork(key,params) {
   const map=key==='topology', switches=await api('/network');
   const id=Number(params.get('switch')), number=Number(params.get('port'));
+  const vlan=map && params.get('view')==='vlan';
   const ports=total(switches);
+  const vlanSwitches=switches.filter(s=>s.ports.some(p=>p.vlan));
   const actions=`<div class="heading-actions"><a class="button" href="#${map?'health':'topology'}${id?'?switch='+id:''}">${map?healthTitle:mapTitle} ↗</a>
     <button class="button" data-action="retry">${t('Yenile','Refresh')}</button></div>`;
-  const head=heading(map?mapTitle:healthTitle,map?
+  const head=heading(map?mapTitle:healthTitle,vlan?
+    t('Her renk bir VLAN’ı gösterir. Trunk portunda ayrılan hatlar aynı fiziksel bağlantıyı paylaşır.',
+      'Each color represents a VLAN. Lines branching from a trunk share one physical link.'):map?
     t('Düz çizgi kayıtlı kabloyu, kesikli çizgi son gözlemi gösterir. Ayrıntılar için portu seçin.','Solid lines show registered cables. Dashed lines show observations. Select a port for details.'):
     t('Son taramadaki hata artışlarını inceleyin ve fiziksel bağlantı şüphesini kaydedin.','Review error increases from the last scan and log suspected physical faults.'),actions);
   if(!switches.length) return {html:head+empty(t('Etkin switch kaydı yok.','No active switches.')),after:()=>{}};
   const summary=`<div class="net-summary"><b>${switches.length}</b> switch <b>${distinct(ports)}</b> ${t('bağlı makine','linked machines')}
     <b>${ports.filter(recorded).length}</b> ${t('kayıtlı kablo','registered cables')} <b>${ports.filter(p=>alarm(p.health)).length}</b> ${t('fiziksel bağlantı uyarısı','physical link alerts')}</div>`;
-  const html=head+`<section class="panel net-panel">${summary}${toolbar(switches,id,map)}
+  const overview=vlan?`<div class="net-summary vlan-summary"><span><b>${vlanSwitches.length} / ${switches.length}</b> ${t('switch’te VLAN verisi','switches with VLAN data')}</span>
+    <span><b>${vlanList(ports).length}</b> VLAN</span>
+    <span><b>${ports.filter(p=>p.vlan?.mode==='access').length}</b> access</span>
+    <span><b>${ports.filter(p=>p.vlan?.mode==='trunk').length}</b> trunk</span></div>`:summary;
+  const html=head+`<section class="panel net-panel">${overview}${toolbar(switches,id,map,vlan)}
+    ${vlan?`<div class="vlan-filters" role="group" aria-label="${t('VLAN filtresi','VLAN filter')}"></div>`:''}
     ${map?`<div class="net-area" tabindex="0" aria-label="${mapTitle}"><div class="net-canvas"></div></div>`:
       '<div class="net-split"><div id="net-list"></div><div id="net-detail"></div></div>'}</section>`;
   function after() {
     const picker=document.querySelector('#net-switch'), search=document.querySelector('#net-search'), filter=document.querySelector('#net-filter');
     let selected=switches.find(s=>s.id===id)?.ports.find(p=>p.number===number)?.id, seq=0;
+    const groupPicker=document.querySelector('.vlan-filters');
+    const groups=()=>vlanList(total(switches.filter(s=>!picker.value || s.id===Number(picker.value))));
+    let vid=null;
+    if(vlan){
+      const requested=Number(params.get('vlan'));
+      vid=groups().some(v=>v.id===requested)?requested:0;
+      groupPicker.innerHTML=vlanFilters(groups(),vid);
+      groupPicker.onclick=event=>{
+        const button=event.target.closest('[data-vid]');
+        if(!button)return;
+        vid=Number(button.dataset.vid);
+        groupPicker.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===button));
+        window.history.replaceState(null,'',mapUrl(picker.value,true,vid));
+        draw();
+      };
+    }
+    let routes=[];
     if(map) bindMap(document.querySelector('.net-area'));
     async function draw(){
       const version=++seq;
       const scope=switches.filter(s=>!picker.value||s.id===Number(picker.value));
       const q=search.value.trim().toLowerCase(), type=filter.value;
       if(map){
-        document.querySelector('.net-canvas').innerHTML=diagram(scope,q,type);
+        routes.forEach(observer=>observer.disconnect());
+        document.querySelector('.net-canvas').innerHTML=diagram(scope,q,type,vid);
+        routes=[...document.querySelectorAll('.vlan-tree')].map(trackVlanRoutes);
         document.querySelector('.net-area').scrollTo(0,0);
         return;
       }
@@ -246,7 +399,16 @@ export async function renderNetwork(key,params) {
     };
     picker.onchange=()=>{
       selected=null;
-      window.history.replaceState(null,'','#'+key+(picker.value?'?switch='+picker.value:''));
+      if(vlan){
+        vid=0;
+        groupPicker.innerHTML=vlanFilters(groups(),vid);
+      }
+      if(map){
+        const modes=document.querySelector('.net-modes').children;
+        modes[0].href=mapUrl(picker.value,false);
+        modes[1].href=mapUrl(picker.value,true);
+      }
+      window.history.replaceState(null,'',map?mapUrl(picker.value,vlan):'#health'+(picker.value?'?switch='+picker.value:''));
       document.querySelector('.heading-actions a').href='#'+(map?'health':'topology')+(picker.value?'?switch='+picker.value:'');
       draw();
     };

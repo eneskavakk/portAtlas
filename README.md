@@ -10,7 +10,7 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-109%20Python%20%2B%2010%20Node-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-111%20Python%20%2B%2011%20Node-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
@@ -262,6 +262,29 @@ Port numarası varsayılan olarak bridge port numarasıdır; farklı numaraland�
 
 [Cisco IE-3300 için ayrı switch ayarları ve doğrulama listesi](lab/IE3300_PORT_SAGLIGI_VE_TOPOLOJI.md)
 
+### VLAN görünümü
+
+**Ağ topolojisi → VLAN** (`#topology?view=vlan`) son taramada üyelik bilgisi bulunan portları switch başına gruplar. Renk ve etiketler VLAN numarasını gösterir. Bir VLAN seçildiğinde onun erişim portları ve onu taşıyan ortak trunk görünür. Trunk üzerindeki renkli hatlar tek porttan ayrılır ve aynı uçta birleşir. Filtre seçildiğinde diğer hatlar soluk ve kesikli gösterilir. Dörtten fazla üyeliği olan trunk için seçilen VLAN dahil dört hat çizilir ve tüm üyelikler hedef kartında listelenir. Filtre adres satırına kaydedilir. Kablo bağlantısından port sağlığına, cihaz adından pasaporta geçebilirsiniz.
+
+Fabrika demosunda 11 saha switch’i ve **SW-CORE-01** üzerinde 6 VLAN bulunur. Örnekte her VLAN için `192.168.<VLAN numarası>.0/24` bloğu kullanılır. Bu eşleştirme demo adresleme tercihidir.
+
+| Switch | Örnek VLAN’lar | Saha portu ↔ çekirdek portu |
+|---|---|---|
+| SW-BOYA-01 | 10 Üretim, 20 Bakım | 15 ↔ 39 |
+| SW-MON1-01 | 10 Üretim, 20 Bakım, 30 Otomasyon, 40 Kalite | 23 ↔ 41 |
+| SW-LOJ-01 | 20 Bakım, 50 Lojistik | 23 ↔ 38 |
+| SW-KK-01 | 40 Kalite, 60 Görüntü işleme | 15 ↔ 37 |
+
+Yeni ağ demoları bu verilerle başlar. Önceden oluşturulmuş varsayılan fabrika demosunda `python -m scripts.seed_vlan --db data/portatlas.db` komutu eksik üyelikleri ekler ve örnek makine IP’lerini envanter ve temsili taramalarda eşleştirir. Tekrar çalıştırmak kayıt eklemez. SNMP hedefi tanımlı switch’ler ve gerçek taramalar kapsam dışıdır.
+
+`POST /api/discovery/runs` için her portta isteğe bağlı `vlan` alanı desteklenir. Örnek bir trunk gözlemi aşağıdadır.
+
+```json
+{"number":15,"oper_status":"up","uplink":true,"vlan":{"mode":"trunk","members":[{"id":10,"name":"Üretim","tagged":true},{"id":20,"name":"Bakım","tagged":true}]}}
+```
+
+`access` tek bir etiketsiz üyelik, `trunk` bir veya daha fazla üyelik alır. VLAN kimliği 1–4094 aralığındadır. Eksik üyelik bilinmiyor kabul edilir. Bu sürüm dosya veya API ile gelen üyelikleri okur. Yerleşik SNMP tarayıcısı VLAN üyeliklerini otomatik toplamıyor. Harita switch yapılandırmasını değiştirmez.
+
 ### Çevrimdışı ağ demosu
 
 Sanal ortam kurulduktan sonra proje dizininde `./run-network-demo.sh` çalıştırın. Her çalıştırma `tmp/` altında yeni bir demo veritabanı oluşturur. Gerçek veritabanını kullanmaz ve otomatik taramayı kapatır. [Topoloji](http://127.0.0.1:8127/#topology) veya [port sağlığı](http://127.0.0.1:8127/#health) ekranını demo hesabıyla açın. Port doluysa `PORTATLAS_PORT=8128 ./run-network-demo.sh` ile farklı bir port seçebilirsiniz.
@@ -322,7 +345,7 @@ flowchart TB
 
 - **Backend:** Python, FastAPI, Pydantic v2, standart `sqlite3`. ORM yoktur; iş kuralları servis katmanında, bütünlük kısıtları SQL'dedir.
 - **Frontend:** Derleme adımı ve framework yoktur. ES modülleri, hash tabanlı yönlendirme.
-- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–007`) otomatik çalışır.
+- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–008`) otomatik çalışır.
 - **Dil:** Arayüz Türkçe ve İngilizcedir (TR/EN anahtarı). Kullanıcının girdiği cihaz/zone adları ve kanıt kayıtları çevrilmez.
 
 ---
@@ -423,7 +446,7 @@ Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve rol
 backend/
   api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif)
   services/       connections.py, queries.py, ot.py, discovery.py, scanner.py, scan_targets.py
-  db/             database.py, migrations/001–007 (SQL)
+  db/             database.py, migrations/001–008 (SQL)
   schemas.py, ot_schemas.py, discovery_schemas.py, security.py, errors.py, main.py
 collector/        portatlas_collector.py (SNMPv3 collector), örnek yapılandırma ve görüntü
 frontend/

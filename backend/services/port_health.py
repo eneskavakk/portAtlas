@@ -66,9 +66,10 @@ def record(db, run_id, switch_id, token_id, data):
         health = evaluate(counters, json.loads(prior["counters_json"]) if comparable else None,
                           stamp - prior["sampled_at"] if comparable else 0)
         db.execute("""INSERT INTO port_observations(run_id,port_number,oper_status,uplink,port_id,
-            connection_id,sampled_at,counters_json,health_json,neighbor) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            connection_id,sampled_at,counters_json,health_json,neighbor,vlan_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                    (run_id, port.number, port.oper_status, int(port.uplink), entry["id"], connection,
-                    stamp, json.dumps(counters), json.dumps(health), port.neighbor))
+                    stamp, json.dumps(counters), json.dumps(health), port.neighbor,
+                    port.vlan.model_dump_json() if port.vlan else None))
 
 
 def unpack(row):
@@ -132,6 +133,7 @@ def network(db, switch_id=None):
             endpoints.setdefault(e["port_number"], []).append(e)
         for p in ports:
             o = observations.get(p["number"])
+            p["vlan"] = json.loads(o["vlan_json"]) if o and o["vlan_json"] else None
             p.update(oper_status=o["oper_status"] if o else None, uplink=bool(o and o["uplink"]),
                      neighbor=o["neighbor"] if o else None, endpoints=endpoints.get(p["number"], []))
             p["health"] = unpack(o) if o else {"state": "missing", "counters": {}}

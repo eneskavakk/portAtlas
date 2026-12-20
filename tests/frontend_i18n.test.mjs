@@ -178,3 +178,32 @@ test('a switch uplink opens the downstream switch and does not count as a machin
   assert.match(html,/1 switch · 0 /);
   assert.match(diagram([{id:3,asset_code:'PA-IE3300-01',ports:[]}],'ie3300'),/PA-IE3300-01/);
 });
+
+test('VLAN filters keep a single shared trunk and separate access ports',async()=>{
+  const {diagram}=await import('../frontend/js/network.js');
+  const makePort = (number,ids)=>({id:number,number,endpoints:[],health:{state:'missing'},
+    vlan:{mode:ids.length===1?'access':'trunk',members:ids.map(id=>({id,name:'<test>',tagged:ids.length>1}))}});
+  const switches=[{id:7,asset_code:'SW-VLAN',ports:[makePort(1,[10]),makePort(2,[20]),makePort(3,[10,20])]}];
+  const all=diagram(switches,'','all',0);
+  assert.equal((all.match(/class="net-hub"/g)||[]).length,1);
+  assert.equal((all.match(/class="net-branch /g)||[]).length,3);
+  assert.equal((all.match(/class="vlan-group /g)||[]).length,3);
+  assert.equal((all.match(/class="trunk-lane /g)||[]).length,2);
+  assert.match(all,/vlan-group vc-teal.*trunk-group.*vlan-group vc-blue/s);
+  assert.doesNotMatch(diagram(switches),/vlan-routes|trunk-lanes/);
+  assert.doesNotMatch(all,/<test>/);
+  for(const vid of [10,20]){
+    const filtered=diagram(switches,'','all',vid);
+    assert.match(filtered,/Port 03 · Trunk/);
+    assert.match(filtered,new RegExp('Port 0'+(vid/10)+' · Access'));
+    assert.equal((filtered.match(/ · Access/g)||[]).length,1);
+    assert.match(filtered,/VLAN 10/);
+    assert.match(filtered,/VLAN 20/);
+    assert.equal((filtered.match(/class="trunk-lane [^"]*is-muted/g)||[]).length,1);
+  }
+  const many=[{id:8,asset_code:'SW-CORE',ports:[makePort(15,[10,20,30,40,50])]}];
+  const trunk=diagram(many,'','all',50);
+  assert.equal((trunk.match(/class="trunk-lane /g)||[]).length,4);
+  assert.match(trunk, /trunk-lanes.*VLAN 50.*<div class="net-node"/s);
+  assert.match(trunk, /class="vlan-tags".*VLAN 40/s);
+});
