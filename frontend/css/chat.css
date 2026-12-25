@@ -1,0 +1,30 @@
+/* PortAtlas'a Sor paneli */
+#chat{position:fixed;right:22px;bottom:22px;z-index:30;display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-size:13px}
+main#main{padding-bottom:96px}
+.chat-toggle{background:var(--navy);color:#fff;border:0;border-radius:24px;padding:13px 20px;font-weight:650;font-size:13px;box-shadow:0 5px 18px #102c3745;cursor:pointer}
+.chat-toggle:hover{background:var(--accent)}
+.chat-panel{width:400px;max-width:calc(100vw - 28px);height:min(560px,calc(100dvh - 110px));display:flex;flex-direction:column;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 14px 50px #102c3738;overflow:hidden}
+.chat-panel[hidden]{display:none}
+.chat-panel header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;background:var(--navy);color:#fff}
+.chat-panel header button{background:none;border:0;color:#fff;font-size:12px;padding:6px 8px;cursor:pointer}
+.chat-panel header [data-hide]{font-size:20px;line-height:1}
+.chat-log{position:relative;flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;background:#f6f9fa}
+.chat-log>div{flex-shrink:0}
+.chat-bot,.chat-user{max-width:94%;padding:10px 13px;border-radius:10px;overflow-wrap:anywhere;line-height:1.45}
+.chat-bot{background:#fff;border:1px solid var(--border);align-self:flex-start}
+.chat-user{background:#dff0ee;align-self:flex-end;font-weight:600}
+.chat-error{border-color:#c35b47;color:#982d21}
+.chat-bot p{margin:0}
+.chat-bot ul{list-style:none;margin:8px 0;padding:0}
+.chat-bot li{padding:7px 0;border-top:1px solid #e8eef0}
+.chat-bot li a{color:#126967}
+.chat-bot li span,.chat-bot li small{display:block}
+.chat-bot li span{color:#3f5b66;font-size:12px}
+.chat-bot small{color:#5a727c;font-size:11px}
+.chat-bot>small{display:block;margin:4px 0}
+.chat-examples{display:flex;flex-wrap:wrap;gap:7px}
+.chat-examples button{border:1px solid #b9d5d5;background:#fff;color:#126967;border-radius:16px;padding:7px 12px;font-size:12px;cursor:pointer}
+.chat-panel form{display:flex;gap:8px;padding:12px;border-top:1px solid var(--border)}
+.chat-panel input{flex:1;min-width:0}
+@media(max-width:700px){#chat{right:14px;bottom:14px}}
+@media print{#chat{display:none}}

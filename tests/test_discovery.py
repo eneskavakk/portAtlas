@@ -297,3 +297,74 @@ def test_vlan_topology_is_scoped_to_latest_observation(c):
                               ("access", [0], False), ("trunk", [4095], True), ("access", [10], True)]:
         port["vlan"] = {"mode": mode, "members": [{"id": n, "tagged": tagged} for n in ids]}
         assert post_run(c, tok, body).status_code == 422
+
+
+# CNC-014'ün port 5'ten 7'ye taşındığı görüntü; eski port istenirse kapalıdır.
+def move_snapshot(old_port="down", seen=True):
+    return snapshot(ports=[{"number": 5, "oper_status": old_port}, {"number": 7, "oper_status": "up"}],
+                    endpoints=[{"port": 7, "mac": CNC014}] if seen else [])
+
+
+def accept(c, item, **extra):
+    return c.post(f"/api/discovery/items/{item['id']}/decision", json={"decision": "accept", "reason": "Sahada kontrol edildi", "version": item["version"], **extra})
+
+
+# Port değişimi tek kalem açar; cihaz sonraki taramada sessiz kalsa da kopuk bağlantı kalemi eklenmez.
+def test_move_opens_single_item(c):
+    tok = token(c)
+    assert post_run(c, tok, move_snapshot()).json()["opened"] == 1
+    assert post_run(c, tok, move_snapshot(seen=False)).json()["opened"] == 0
+    assert set(open_items(c)) == {"moved"}
+    assert accept(c, open_items(c)["moved"]).status_code == 200
+    assert open_items(c) == {}
+    assert post_run(c, tok, move_snapshot()).json()["opened"] == 0
+
+
+# Kablo sökülüyken açılmış kopuk bağlantı kalemi, taşıma kabul edilince kendiliğinden kapanır; ilgisiz kalem açık kalır.
+def test_accepting_move_closes_earlier_link_down(c):
+    tok = token(c)
+    first = snapshot(ports=[{"number": 3, "oper_status": "down"}, {"number": 5, "oper_status": "down"}], endpoints=[])
+    assert post_run(c, tok, first).json()["opened"] == 2
+    post_run(c, tok, move_snapshot())
+    down = next(i for i in c.get("/api/discovery/overview").json()["items"] if i["kind"] == "link_down" and i["port_number"] == 5)
+    moved = open_items(c)["moved"]
+    assert accept(c, moved).status_code == 200
+    closed = c.get(f"/api/discovery/items/{down['id']}").json()
+    assert closed["status"] == "accepted" and f"#{moved['id']}" in closed["decision_reason"]
+    own = c.get(f"/api/discovery/items/{moved['id']}").json()
+    assert own["decision_reason"] == "Sahada kontrol edildi" and own["version"] == moved["version"] + 1
+    assert [i["port_number"] for i in open_items(c).values()] == [3]
+
+
+# Ret kaydı değiştirmez: bağlantı hâlâ kopuksa sonraki tarama kopuk bağlantı kalemini açar.
+def test_dismissed_move_does_not_hide_link_down(c):
+    tok = token(c)
+    post_run(c, tok, move_snapshot())
+    item = open_items(c)["moved"]
+    assert c.post(f"/api/discovery/items/{item['id']}/decision", json={"decision": "dismiss", "reason": "Geçici", "version": item["version"]}).status_code == 200
+    post_run(c, tok, move_snapshot(seen=False))
+    assert set(open_items(c)) == {"link_down"}
+
+
+# Bağlantılar ekranından yapılan taşıma da aynı bağlantının kalemlerini kapatır.
+def test_manual_change_closes_stale_items(c):
+    post_run(c, token(c), move_snapshot())
+    current = c.get("/api/devices/1/passport").json()["connections"][0]
+    port = next(p for p in c.get(f"/api/switches/{current['switch_id']}/ports").json()["ports"] if p["number"] == 7)
+    r = c.post("/api/connection-changes", json={"kind": "move", "interface_id": current["interface_id"], "expected_connection_id": current["id"],
+               "port_id": port["id"], "cable_id": current["cable_id"], "reason": "Elle taşındı", "request_key": "8d2f6f0e-6f0f-4b43-9f6f-0d8a5c1e7a11"})
+    assert r.status_code in (200, 201), r.text
+    assert open_items(c) == {}
+
+
+# Kaydedilmeden önce iki portta görülen cihazın diğer tanımsız kalemi de kapanır.
+def test_registering_device_closes_duplicate_unknown_items(c):
+    tok, mac = token(c), "AA:BB:CC:00:00:09"
+    for port in (9, 10):
+        post_run(c, tok, snapshot(ports=[{"number": port, "oper_status": "up"}], endpoints=[{"port": port, "mac": mac}]))
+    item = open_items(c)
+    items = [i for i in c.get("/api/discovery/overview").json()["items"] if i["status"] == "open"]
+    assert len(items) == 2 and set(item) == {"unknown_device"}
+    latest = next(i for i in items if i["port_number"] == 10)
+    assert accept(c, latest, cable_id=6, new_device={"asset_code": "TST-901", "name": "Test", "location_id": 4}).status_code == 200
+    assert open_items(c) == {}

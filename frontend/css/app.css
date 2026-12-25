@@ -27,7 +27,6 @@ dialog{padding:0;border:1px solid #d3e0e2;border-radius:10px;max-width:660px;wid
 /* İşletim sisteminin azaltılmış hareket tercihinde geçiş ve animasyonları kapatır. */
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
-@media print{main[data-view=reports] th:last-child,main[data-view=reports] td:last-child{display:none!important}}
 
 .chart-counts{display:flex;flex-wrap:wrap;gap:14px;padding:15px 24px 0;font-size:10px;color:#607983}
 

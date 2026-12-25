@@ -95,6 +95,9 @@ def reconcile(db, run_id):
         if c["switch_id"] == switch_id and ports.get(c["port_number"]) and ports[c["port_number"]]["oper_status"] == "down":
             findings.append({"kind": "link_down", "port_number": c["port_number"], "mac": (c["mac"] or "").upper(), "ip": "", "lldp_name": "",
                              "interface_id": c["interface_id"], "connection_id": c["id"]})
+    # Taşınan cihazın eski portu doğal olarak kapalıdır; aynı değişiklik için ikinci kalem açılmaz.
+    moved = {f["connection_id"] for f in findings if f["kind"] == "moved"}
+    moved |= {r[0] for r in db.execute("SELECT connection_id FROM reconciliation_items WHERE status='open' AND kind='moved'")}
     opened = updated = 0
     keys = set()
     for f in findings:
@@ -111,7 +114,7 @@ def reconcile(db, run_id):
                 interface_id=?,connection_id=?,version=version+? WHERE id=?""",
                        (run_id, seen_at, f["ip"] or existing["ip"], f["lldp_name"] or existing["lldp_name"], f["interface_id"], f["connection_id"], int(changed), existing["id"]))
             updated += 1
-        else:
+        elif f["kind"] != "link_down" or f["connection_id"] not in moved:
             db.execute("""INSERT INTO reconciliation_items(kind,switch_id,port_number,mac,ip,lldp_name,interface_id,connection_id,
                 first_run_id,last_run_id,first_seen_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (f["kind"], switch_id, f["port_number"], f["mac"], f["ip"], f["lldp_name"], f["interface_id"], f["connection_id"], run_id, run_id, seen_at, seen_at))

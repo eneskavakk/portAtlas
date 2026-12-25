@@ -1,7 +1,7 @@
 # Fiziksel bağlantı değişimlerinin atomik, geçmişi koruyan servis akışı.
 import hashlib
 import json
-from backend.db.database import now, transaction
+from backend.db.database import audit, now, transaction
 from backend.errors import require
 
 
@@ -20,6 +20,21 @@ def change_connection(db, payload, user):
         # Başarılı yanıt aynı transaction içinde saklanır; işlem veya tekrar koruması yarım kalmaz.
         db.execute("INSERT INTO request_keys VALUES (?,?,?,?)", (user["id"], data["request_key"], fingerprint, json.dumps(result)))
         return result
+
+
+# Bağlantı değişince dayanağı kalmayan açık keşif kalemlerini kapatır; koşul sürüyorsa sonraki tarama yeni kalem açar.
+def close_stale_items(db, interface, ended_id, new_id, change_id, actor_id, skip_id=None):
+    stale = db.execute("""SELECT id,kind FROM reconciliation_items WHERE status='open' AND id IS NOT ? AND (
+        (kind IN ('moved','link_down') AND connection_id=?)
+        OR (? IS NOT NULL AND kind='unrecorded' AND interface_id=?)
+        OR (? IS NOT NULL AND kind='unknown_device' AND mac<>'' AND mac=upper(?)))""",
+        (skip_id, ended_id, new_id, interface["id"], new_id, interface["mac"])).fetchall()
+    reason = f"Keşif uyuşmazlığı #{skip_id} kararıyla otomatik kapandı." if skip_id else "Bağlantı işlemiyle otomatik kapandı."
+    for item in stale:
+        result = {"changes": [change_id], "auto_closed": True}
+        db.execute("""UPDATE reconciliation_items SET status='accepted',decided_by=?,decided_at=?,decision_reason=?,result_json=?,version=version+1
+            WHERE id=?""", (actor_id, now(), reason, json.dumps(result), item["id"]))
+        audit(db, "reconciliation_item", item["id"], "auto_close", {"status": "open", "kind": item["kind"]}, {"status": "accepted", **result}, reason, actor_id)
 
 
 # Açık bir transaction içinde bağlantı değişimini doğrular ve uygular; keşif kararları da aynı kuralları buradan kullanır.
@@ -61,4 +76,5 @@ def apply_connection_change(db, data, actor_id):
         new_id = db.execute("INSERT INTO connections(interface_id,port_id,cable_id,started_at,created_by) VALUES (?,?,?,?,?)", (data["interface_id"], data["port_id"], data["cable_id"], stamp, actor_id)).lastrowid
     # Eski/yeni kayıt kimlikleriyle gerekçe saklanır; yeni bağlantı eski saha doğrulamasını devralmaz.
     change_id = db.execute("INSERT INTO connection_changes(old_connection_id,new_connection_id,kind,reason,actor_id,incident_id,created_at) VALUES (?,?,?,?,?,?,?)", (current["id"] if current else None, new_id, data["kind"], data["reason"], actor_id, data.get("incident_id"), stamp)).lastrowid
+    close_stale_items(db, interface, current["id"] if current else None, new_id, change_id, actor_id, data.get("reconciliation_item_id"))
     return {"change_id": change_id, "connection_id": new_id}

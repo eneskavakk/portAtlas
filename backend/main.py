@@ -13,6 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from backend.api.routes import router
 from backend.api.ot_routes import router as ot_router
 from backend.api.discovery_routes import router as discovery_router
+from backend.api.dos_routes import router as dos_router
+from backend.api.assistant_routes import router as assistant_router
 from backend.db.database import ROOT, initialize
 from backend.errors import DomainError
 from backend.security import hash_password
@@ -89,6 +91,8 @@ def create_app(db_path=None):
     app.include_router(router)
     app.include_router(ot_router)
     app.include_router(discovery_router)
+    app.include_router(dos_router)
+    app.include_router(assistant_router)
     app.mount("/static",StaticFiles(directory=ROOT/"frontend"),name="static")
 
     # Vanilla JavaScript arayüzünün giriş HTML dosyasını sunar.

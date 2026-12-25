@@ -207,3 +207,84 @@ test('VLAN filters keep a single shared trunk and separate access ports',async()
   assert.match(trunk, /trunk-lanes.*VLAN 50.*<div class="net-node"/s);
   assert.match(trunk, /class="vlan-tags".*VLAN 40/s);
 });
+
+// CSV ilk satırda başlık taşır, sıralanabilir tarih kullanır ve formül gibi başlayan hücreleri etkisizleştirir.
+test('report exports are sorted, Excel-safe and translated', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  const {csv, connectionCsv, incidentCsv, printDocument} = await import('../frontend/js/report.js');
+  assert.equal(csv(['A'], [['=1+1'], ['  @x'], ['a"b;c'], [null]]), '\uFEFF"A"\r\n"\'=1+1"\r\n"\'  @x"\r\n"a""b;c"\r\n""\r\n');
+  const link = {switch_code: 'SW-2', port_number: 10, asset_code: 'CNC', device_name: '<b>Açık</b>', location_name: 'Hat', interface_name: 'Eth',
+    interface_ip: '192.0.2.5', interface_mac: 'AA:BB', cable_label: 'K1', verification: 'verified', verified_at: '2026-12-23T08:00:00+00:00', verifier: 'Ada', started_at: '2026-12-22T21:30:00+00:00'};
+  const links = [link, {...link, port_number: 2, verified_at: null, verifier: null, verification: 'pending'}];
+  const lines = connectionCsv(links).split('\r\n');
+  assert.match(lines[0], /^\uFEFF"Switch";"Port";"Machine"/);
+  assert.match(lines[1], /^"SW-2";"2";.*"Awaiting verification";"";"";/);
+  assert.match(lines[2], /"192\.0\.2\.5";"AA:BB";"K1";"Verified";"2026-12-23 11:00";"Ada";"2026-12-23 00:30"$/);
+  const incident = {id: 1, title: 'T', asset_code: 'CNC', priority: 'high', status: 'resolved', created_at: link.started_at, resolved_at: link.verified_at, resolution: 'ok'};
+  const incidents = [incident, {...incident, id: 2, status: 'open', resolved_at: null}];
+  assert.match(incidentCsv(incidents).split('\r\n')[1], /^"ARZ-002"/);
+  const html = printDocument(links, incidents, 'Ada');
+  assert.match(html, /Connection and incident report/);
+  assert.match(html, /&lt;b&gt;Açık&lt;\/b&gt;/);
+  assert.match(printDocument([], [], 'Ada'), /No incident records\./);
+});
+
+// MAC kaydı zaman aşımına uğrayan sessiz cihazın portu haritadan kaybolmaz; bağlantısız boş port çizilmez.
+test('topology keeps connected ports without a learned MAC', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  const {diagram} = await import('../frontend/js/network.js');
+  const port = (number, oper_status) => ({id: number, number, oper_status, uplink: false, connection_id: null, endpoints: [], neighbor: '', vlan: null, health: {state: 'partial', counters: {}}});
+  const switches = [{id: 1, asset_code: 'SW', name: 'SW', location: 'Lab', ports: [port(7, 'down'), port(8, 'up'), port(9, 'unknown')]}];
+  for (const filter of ['all', 'observed']) {
+    const html = diagram(switches, '', filter);
+    assert.match(html, /Port 08/);
+    assert.match(html, /Connected device/);
+    assert.match(html, /No MAC seen in last scan/);
+    assert.doesNotMatch(html, /Port 0[79]/);
+  }
+});
+
+// DoS ekranı kullanıcı verisini kaçırır, kararı yalnızca sorumluya açar ve eksik ölçümü sıfır çizmez.
+test('DoS screen is translated, escapes data and respects roles', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  globalThis.location = {hash: '#dos'};
+  const {setSession} = await import('../frontend/js/api.js?v=discovery-1');
+  const {renderDos, chart} = await import('../frontend/js/dos.js');
+  const alert = {id: 4, port_id: 9, switch_id: 2, switch_code: 'SW1', port_number: 7, device_id: 3, device_code: 'PC<1>', device_name: 'Açık <b>', zone: null, kind: 'flood', role: 'source',
+    severity: 'critical', active: 1, can_disable: true, macs: ['AA:BB:CC:00:00:01'], started_at: '2026-12-23T10:00:00Z', last_seen_at: '2026-12-23T10:01:00Z', version: 1,
+    signals: [{kind: 'flood', role: 'source', metric: 'rx_pps', value: 30000, limit: 5000, severity: 'critical'}]};
+  const point = (minute, rx) => ({collected_at: `2026-12-23T10:0${minute}:00Z`, state: 'normal', ...(rx == null ? {} : {rates: {rx_pps: rx, tx_pps: 5}})});
+  const points = [point(0), point(1, 10), point(2, 20), point(3), point(4, 30), point(5, 40)];
+  const data = {switches: [{id: 2, asset_code: 'SW1', run_id: 1, collected_at: '2026-12-23T10:05:00Z', scan_enabled: 0}], alerts: [alert], closed: [],
+    ports: [{id: 9, switch_id: 2, number: 7, device_id: 3, device_code: 'PC<1>', traffic: {state: 'alert', seconds: 60, rates: {rx_pps: 30000}, normal: {}}}]};
+  globalThis.fetch = async url => ({ok: true, json: async () => url.includes('/ports/') ? points : data});
+  setSession({role: 'technician'});
+  const tech = (await renderDos()).html;
+  assert.match(tech, /Packet flood/);
+  assert.match(tech, /Automatic scanning is off: SW1/);
+  assert.match(tech, /PC&lt;1&gt;/);
+  assert.doesNotMatch(tech, /<b>\s*·|PC<1>|undefined|NaN|dos-decide|port-admin/);
+  assert.match(tech, /data-action="dos-explain" data-id="4"/);
+  assert.doesNotMatch(tech, /dos-advice/);
+  alert.advice = {en: {measured: 'Çok <img src=x onerror=1> traffic', causes: ['<b>x</b>'], checks: ['ok'], model: 'm', created_at: '2026-12-23T10:02:00Z'}, tr: {}};
+  setSession({role: 'manager'});
+  const html = (await renderDos()).html;
+  assert.match(html, /AI explanation.*May be wrong/);
+  assert.match(html, /&lt;img src=x/);
+  assert.doesNotMatch(html, /<img|<b>x/);
+  assert.match(html, /data-action="dos-decide"/);
+  assert.match(html, /data-action="port-admin" data-switch="2" data-port="7" data-label="SW1 \/ Port 7" data-enable="false"/);
+  assert.equal(chart(points, 'pps').match(/<path d="([^"]+)"/)[1].match(/M/g).length, 2);
+});
+
+// Sohbet cevabı kayıt metnini kaçırır ve yalnızca uygulama içi bağlantı verir.
+test('chat replies escape records and only link inside the app', async () => {
+  globalThis.localStorage = {getItem: () => 'en'};
+  const {reply} = await import('../frontend/js/chat.js');
+  const html = reply({text: 'I found 9', understood: 'Changes <x>', total: 9, link: '#history', ai: false, rows: [
+    {title: '<img src=x>', detail: '<b>neden</b>', time: '2026-12-23T10:00:00Z', link: '#device/3'}, {title: 'kötü', detail: '', time: null, link: 'javascript:alert(1)'}]});
+  assert.match(html, /href="#device\/3"/);
+  assert.match(html, /href="#history"/);
+  assert.match(html, /9 records, showing the first 2/);
+  assert.doesNotMatch(html, /<img|<b>neden|<x>|javascript:|undefined/);
+});

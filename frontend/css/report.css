@@ -1,0 +1,34 @@
+/* A4 rapor çıktısı: ekranda gizlidir, Raporlar yazdırılırken panelin yerini alır. */
+.print-report{display:none}
+@page report{size:A4 landscape;margin:12mm 12mm 15mm;
+  @bottom-left{content:"PortAtlas";font:8pt "Segoe UI",sans-serif;color:#6c818a}
+  @bottom-right{content:counter(page) " / " counter(pages);font:8pt "Segoe UI",sans-serif;color:#6c818a}}
+@media print{
+  main[data-view=reports]{page:report;max-width:none}
+  main[data-view=reports]>:not(.print-report){display:none!important}
+  main[data-view=reports] .print-report{display:block;color:#1d333c;font-size:8.5pt;line-height:1.35;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .print-report header{display:flex;align-items:center;gap:6mm;padding-bottom:4mm;border-bottom:1.5pt solid #087c7b}
+  .print-report header img{height:17mm;width:auto}
+  .print-report h1{font-size:17pt;line-height:1.2;margin:0}
+  .print-report header p{margin:1mm 0 0;color:#546d76}
+  .print-report dl{margin:0 0 0 auto;display:grid;grid-template-columns:auto auto;gap:1mm 4mm}
+  .print-report dt{color:#546d76}.print-report dd{margin:0;font-weight:600}
+  .print-tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:3mm;margin:5mm 0}
+  .print-tiles div{border:.75pt solid #d3dfe2;border-radius:1.5mm;padding:2.5mm 3.5mm;break-inside:avoid}
+  .print-tiles strong{display:block;font-size:16pt;line-height:1.15}.print-tiles span{color:#546d76}
+  .print-report h2{font-size:12pt;margin:6mm 0 2mm;break-after:avoid}
+  .print-counts{margin:0 0 2mm;break-after:avoid}
+  .print-table{width:100%;min-width:0;table-layout:fixed;border-collapse:collapse;font-size:8pt;white-space:normal}
+  .print-table thead{display:table-header-group}
+  main[data-view=reports] .print-table :is(th,td),main[data-view=reports] .print-table :is(th,td):last-child{display:table-cell!important}
+  .print-table th{background:#102c37;color:#fff;text-align:left;font-size:8pt;font-weight:600;padding:1.8mm 2mm}
+  .print-table td{padding:1.4mm 2mm;border-bottom:.5pt solid #dbe5e7;vertical-align:top;overflow-wrap:anywhere}
+  .print-table tr{break-inside:avoid}.print-table tbody tr:nth-child(even) td{background:#f4f7f8}
+  .print-table small{display:block;margin:0;color:#546d76;font-size:7pt}
+  .print-table .mono{font-size:8pt}
+  .print-table.connections th:nth-child(1){width:15%}.print-table.connections th:nth-child(2){width:22%}.print-table.connections th:nth-child(3){width:17%}
+  .print-table.connections th:nth-child(4){width:10%}.print-table.connections th:nth-child(5){width:9%}.print-table.connections th:nth-child(6){width:13%}
+  .print-table.incidents th:nth-child(1){width:8%}.print-table.incidents th:nth-child(2){width:29%}.print-table.incidents th:nth-child(3){width:20%}.print-table.incidents th:nth-child(4){width:8%}
+  .print-state{font-weight:600}
+  .print-state:is(.verified,.resolved){color:#2d6b52}.print-state:is(.pending,.waiting){color:#7d5a14}.print-state:is(.mismatch,.open){color:#a13a28}.print-state.investigating{color:#0b6462}
+}

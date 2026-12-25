@@ -11,7 +11,7 @@ from backend.security import hash_password, verify_password, token_hash
 from backend.schemas import (Login, DeviceInput, DeviceUpdate, LocationInput, InterfaceInput,
     CableInput, ConnectionInput, VerificationInput, PortInput, IncidentInput,
     TransitionInput, AssignmentInput, NoteInput, UserInput)
-from backend.services import queries, port_health
+from backend.services import queries, port_health, dos
 from backend.services.connections import change_connection
 
 router = APIRouter(prefix="/api")
@@ -218,7 +218,8 @@ def ports(id:int,user=Depends(authenticated),db=Depends(database)):
     connected={c["port_id"]:c for c in queries.connections(db,"p.device_id=? AND c.ended_at IS NULL",(id,))}
     network = port_health.network(db, id)
     health = {p["id"]:p["health"]["state"] for p in network[0]["ports"]} if network else {}
-    return {"device":device,"ports":[{**p,"connection":connected.get(p["id"]),"health":health.get(p["id"])} for p in rows(db,"SELECT * FROM switch_ports WHERE device_id=? ORDER BY number",(id,))]}
+    closed = queries.admin_disabled(db, id)
+    return {"device":device,"ports":[{**p,"connection":connected.get(p["id"]),"health":health.get(p["id"]),"admin_disabled":closed.get(p["number"])} for p in rows(db,"SELECT * FROM switch_ports WHERE device_id=? ORDER BY number",(id,))]}
 
 
 # Portun uygunluk durumunu sürüm kontrolüyle günceller; mevcut fiziksel bağlantıyı kendiliğinden sonlandırmaz.
@@ -365,7 +366,7 @@ def dashboard(user=Depends(authenticated),db=Depends(database)):
     occupancy={"used":len(cs),"free":total-len(cs),"total":total,"faulty":port_counts.get("faulty",0),"disabled":port_counts.get("disabled",0)}
     trend=rows(db,"SELECT substr(created_at,1,10) day,COUNT(*) total FROM incidents GROUP BY day ORDER BY day DESC LIMIT 7")
     return {"devices":device_counts,"open_incidents":sum(n["status"] not in ("resolved","cancelled") for n in ns),
-            "pending":sum(c["verification"]=="pending" for c in cs),"mismatches":sum(c["verification"]=="mismatch" for c in cs),
+            "pending":sum(c["verification"]=="pending" for c in cs),"mismatches":sum(c["verification"]=="mismatch" for c in cs),"dos_alerts":dos.open_count(db),
             "occupancy":occupancy,"incidents":ns[:5],"changes":queries.history(db)[:5],"trend":list(reversed(trend)),
             "my_incidents":sum(n["assigned_to"]==user["id"] and n["status"] not in ("resolved","cancelled") for n in ns)}
 

@@ -138,7 +138,7 @@ def apply_accept(db, item, data, user):
     kind = item["kind"]
     if kind == "link_down":
         require(item["interface_id"] is not None and item["connection_id"] is not None, "Kalemde bağlantı bilgisi yok.")
-        result = apply_connection_change(db, {"kind": "terminate", "interface_id": item["interface_id"], "expected_connection_id": item["connection_id"],
+        result = apply_connection_change(db, {"kind": "terminate", "reconciliation_item_id": item["id"], "interface_id": item["interface_id"], "expected_connection_id": item["connection_id"],
                                               "port_id": None, "cable_id": None, "reason": reason}, user["id"])
         return {"changes": [result["change_id"]]}
     port_id = observed_port(db, item)
@@ -146,7 +146,7 @@ def apply_accept(db, item, data, user):
         current = db.execute("SELECT * FROM connections WHERE interface_id=? AND ended_at IS NULL", (item["interface_id"],)).fetchone()
         require(current is not None and current["id"] == item["connection_id"], "Bağlantı kalem açıldıktan sonra değişti. Yeni taramayı bekleyin veya kalemi reddedin.")
         cable_id = data.cable_id or current["cable_id"]
-        base = {"interface_id": item["interface_id"], "reason": reason}
+        base = {"reconciliation_item_id": item["id"], "interface_id": item["interface_id"], "reason": reason}
         # Kablo aynıysa tek port taşıma; kablo da değiştiyse sonlandırma ve yeni bağlantı olarak iki ayrı geçmiş kaydı oluşur.
         if cable_id == current["cable_id"]:
             result = apply_connection_change(db, {**base, "kind": "move", "expected_connection_id": current["id"], "port_id": port_id, "cable_id": cable_id}, user["id"])
@@ -175,7 +175,7 @@ def apply_accept(db, item, data, user):
         interface_id = db.execute("INSERT INTO network_interfaces(device_id,name,ip,mac) VALUES (?,?,?,?)", (device_id, data.interface_name, item["ip"], item["mac"])).lastrowid
         audit(db, "interface", interface_id, "create", None, {"device_id": device_id, "name": data.interface_name, "ip": item["ip"], "mac": item["mac"]}, reason, user["id"])
         result["interface_id"] = interface_id
-    created = apply_connection_change(db, {"kind": "create", "interface_id": interface_id, "expected_connection_id": None,
+    created = apply_connection_change(db, {"kind": "create", "reconciliation_item_id": item["id"], "interface_id": interface_id, "expected_connection_id": None,
                                            "port_id": port_id, "cable_id": data.cable_id, "reason": reason}, user["id"])
     return {**result, "changes": [created["change_id"]], "connection_id": created["connection_id"]}
 

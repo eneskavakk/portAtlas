@@ -1,6 +1,6 @@
 # Port açma/kapatma testlerinde gerçek switch'e SET gönderilmez; SNMP katmanı taklit edilir.
 from fastapi.testclient import TestClient
-from backend.db.database import closing_connection
+from backend.db.database import closing_connection, transaction
 from backend.services import port_control
 from collector.portatlas_collector import if_index_for_port
 from tests.test_core import app, login, client  # noqa: F401
@@ -61,6 +61,39 @@ def test_disable_and_enable(app, client, monkeypatch):
     with closing_connection(app.state.db_path) as db:
         audits = [r[0] for r in db.execute("SELECT action FROM audit_events WHERE entity_type='switch_port_admin' ORDER BY id")]
     assert audits == ["port_disable", "port_enable"]
+
+
+# Switch paneli kapatılan portu gösterir; başarısız deneme durumu değiştirmez, açma veya sonraki taramada görülen bağlantı temizler.
+def test_switch_panel_shows_disabled_port(app, client, monkeypatch):
+    switch_id = save(client, **WRITE)["switch_id"]
+
+    def closed():
+        return {p["number"]: p["admin_disabled"] for p in client.get(f"/api/switches/{switch_id}/ports").json()["ports"] if p["admin_disabled"]}
+
+    def send(enabled, **kwargs):
+        monkeypatch.setattr(port_control, "set_port_admin", fake_set([], **kwargs))
+        return client.post(PORT, json={"enabled": enabled, "reason": "Bakım"}).status_code
+
+    def scan(status, stamp):
+        with closing_connection(app.state.db_path) as db, transaction(db):
+            token = db.execute("""INSERT INTO collector_tokens(name,token_hash,created_by,created_at)
+                VALUES ('test',?,1,?)""", (stamp, stamp)).lastrowid
+            run = db.execute("""INSERT INTO discovery_runs(token_id,switch_id,source,collected_at,received_at)
+                VALUES (?,?,'snmp',?,?)""", (token, switch_id, stamp, stamp)).lastrowid
+            db.execute("INSERT INTO port_observations(run_id,port_number,oper_status) VALUES (?,3,?)", (run, status))
+
+    assert closed() == {}
+    assert send(False) == 200
+    assert list(closed()) == [3] and closed()[3]["reason"] == "Bakım" and closed()[3]["actor_name"]
+    assert send(True, error=TimeoutError()) == 502 and list(closed()) == [3]
+    assert send(True) == 200 and closed() == {}
+    assert send(False, error=TimeoutError()) == 502 and closed() == {}
+    assert send(False) == 200
+    scan("up", "2000-01-01T00:00:00+00:00")
+    scan("down", "2999-01-01T00:00:00+00:00")
+    assert list(closed()) == [3]
+    scan("up", "2999-01-02T00:00:00+00:00")
+    assert closed() == {}
 
 
 # Port kontrolü kapalı hedef, uplink kapatma, kayıtsız port ve eksik gerekçe switch'e hiç istek göndermez.

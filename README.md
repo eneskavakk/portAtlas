@@ -10,7 +10,7 @@
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white">
   <img alt="Frontend" src="https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black">
   <img alt="IEC 62443" src="https://img.shields.io/badge/IEC%2062443-zone%2Fconduit%20%C2%B7%20SL--A%2FSL--T-b91c1c">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-111%20Python%20%2B%2011%20Node-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-154%20Python%20%2B%2015%20Node-2ea44f">
 </p>
 
 PortAtlas, bir fabrikadaki endüstriyel cihazların **hangi kabloyla, hangi switch portuna bağlı olduğunu** kayıt altında tutan; bağlantı değişikliklerini, arızaları ve **OT (Operasyonel Teknoloji) güvenlik durumunu** aynı veri modelinde birleştiren bir web uygulamasıdır.
@@ -27,6 +27,7 @@ Fikir basit: OT güvenliği, envanteri bilmeden yapılamaz. Hangi PLC'nin hangi 
 - [Fiziksel bağlantı ve arıza modülü](#fiziksel-bağlantı-ve-arıza-modülü)
 - [Keşif ve mutabakat](#keşif-ve-mutabakat)
 - [Ağ topolojisi ve port sağlığı](#ağ-topolojisi-ve-port-sağlığı)
+- [DoS tespiti](#dos-tespiti)
 - [Güvenlik tasarımı](#güvenlik-tasarımı)
 - [Mimari](#mimari)
 - [Kurulum](#kurulum)
@@ -156,7 +157,7 @@ OT kayıtlarının dayandığı envanter katmanı:
 - **Gerekçeli bağlantı işlemleri:** kurma, port taşıma, kablo değişimi, sonlandırma. Her işlem tek bir transaction'dır ve önce/sonra geçmişi tutulur.
 - **Ayrı saha doğrulaması:** bağlantıyı yapan ile doğrulayan ayrı kayıtlardır; uyuşmazlık da kaydedilir.
 - **Arıza yaşam döngüsü:** açma, atama, müdahale, bekleme, doğrulanmış çözüm ve yeniden açma.
-- Dashboard (yerel Chart.js), CSV raporu ve yazdırma görünümü.
+- Dashboard (yerel Chart.js), bağlantı ve arıza CSV raporları, A4 yazdırma/PDF çıktısı.
 
 Bütünlük kuralları SQLite katmanında zorlanır: bir kablo ucu aynı anda yalnızca tek aktif bağlantıya ait olabilir (kısmi unique index), eşzamanlı iki isteğin aynı hedef porta yazması durumunda biri başarılı, diğeri çakışma alır.
 
@@ -308,6 +309,45 @@ Yeni demoda 57 makine, 15 switch, 284 port ve 84 kablo bulunur. On dört temsili
 
 ---
 
+## DoS tespiti
+
+**DoS tespiti** (`#dos`) her taramada okunan paket ve bayt sayaçlarından portun ortalama hızını hesaplar. Paket içeriği incelenmez; alarm saldırının kanıtı değildir, IDS yerine geçmez.
+
+| Belirti | Başlangıç eşiği | Önem |
+| --- | --- | --- |
+| Paket seli (flood) | en az 5.000 paket/sn, portun normalinin 5 katı ve ortalama paket en çok 200 bayt | Kritik, hemen |
+| Broadcast fırtınası | porttan gelen en az 1.000 broadcast/sn ve normalin 5 katı | Kritik, hemen |
+| Hat doluluğu | port hızının %80'i | Uyarı, iki ölçüm üst üste |
+| Olağandışı artış | en az 1.000 paket/sn ve normalin 5 katı | Uyarı, iki ölçüm üst üste |
+
+- Normal, portun aynı bağlantıdaki son 20 normal ölçümünün ortancasıdır; en az 5 ölçüm gerekir. Flood, broadcast ve doluluk için sabit eşikler öğrenme sürerken de geçerlidir. Eşikler [dos.py](backend/services/dos.py) içindedir ve sahada ayarlanmalıdır.
+- Cihazdan switch'e giren trafik olası kaynağı, switch'ten cihaza çıkan trafik olası hedefi gösterir.
+- Alarmı IT/OT sorumlusu gerekçeyle kapatır: saldırı şüphesi yüksek öncelikli arıza açar, beklenen trafik o bağlantıda görülen seviyeyi kabul eder. Port kendiliğinden kapatılmaz.
+- Hızlar iki tarama arasındaki ortalamadır; 10 saniyeden kısa aralık değerlendirilmez. Kısa saldırılar uzun aralıkta kaybolabilir, 1 dakikalık otomatik tarama önerilir.
+- Temsili alarmlar için ağ demosu yüklü bir demo veritabanında `python -m scripts.dos_demo --db data/portatlas.db` çalıştırın. Yalnızca demo switch'lerinin ölçümleri değişir; gerçek taraması veya hedefi olan switch atlanır.
+
+### Yapay zekâ yorumu (isteğe bağlı)
+
+**Yapay zekâ ile açıkla** düğmesi alarmı, bu bilgisayarda çalışan bir Ollama modeliyle sade dille açıklar. Ölçümü, yönü ve ilişkili portu kod yazar; model yalnızca olası nedenleri ve kontrol adımlarını yazar. Alarmı yine sayısal kurallar verir.
+
+1. [Ollama](https://ollama.com/download) kurun ve modeli indirin: `ollama pull gemma4:e2b` (4,6 GB)
+2. Başka model için `PORTATLAS_LLM_MODEL`, başka adres için `PORTATLAS_LLM_URL` ortam değişkenini ayarlayın.
+
+- Modele alarmın switch, port, cihaz ve hız bilgileri, varsa aynı switch'te ters yönde alarm veren port, portun son iki değişiklik gerekçesi ve cihazın açık arıza başlıkları gider. SNMP bilgileri, adresler ve kullanıcılar gitmez. Varsayılan adres 127.0.0.1'dir; uzak bir adres seçerseniz bu bilgiler o sunucuya gider.
+- Modelin kayıt değiştirme, port kapatma veya switch'e erişme yetkisi yoktur.
+- Verilen bilgide bulunmayan cihaz kodu veya en az üç haneli sayı içeren cevap reddedilir. Bu denetim her hatayı yakalamaz; yorumu sahada doğrulayın.
+- Ollama kapalıysa yalnızca bu düğme hata verir, diğer her şey çalışır.
+
+### PortAtlas'a sor
+
+Sağ alttaki panel; son değişiklikler, bağlantı yeri, kapatılan portlar, arızalar, DoS alarmları, uyuşmazlıklar, boş portlar, taramalar, kablo sağlığı, güvenlik bulguları ve genel durum sorularını yanıtlar.
+
+- Yerel model yalnızca sorunun konusunu seçer. Cihaz, port, kişi ve tarihi kod bulur; cevap doğrudan veritabanından yazılır. Panel nasıl anladığını her cevapta gösterir.
+- Hiçbir kaydı değiştirmez ve komut çalıştırmaz. Sorular saklanmaz.
+- Ollama kapalıysa soru anahtar sözcüklerle yorumlanır; bazı sorular anlaşılmayabilir.
+
+---
+
 ## Güvenlik tasarımı
 
 Bir OT envanter uygulamasının kendisi de saldırı yüzeyidir. Uygulanan önlemler:
@@ -345,7 +385,7 @@ flowchart TB
 
 - **Backend:** Python, FastAPI, Pydantic v2, standart `sqlite3`. ORM yoktur; iş kuralları servis katmanında, bütünlük kısıtları SQL'dedir.
 - **Frontend:** Derleme adımı ve framework yoktur. ES modülleri, hash tabanlı yönlendirme.
-- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–008`) otomatik çalışır.
+- **Veritabanı:** Tek SQLite dosyası. Açılışta bekleyen göçler (`backend/db/migrations/001–010`) otomatik çalışır.
 - **Dil:** Arayüz Türkçe ve İngilizcedir (TR/EN anahtarı). Kullanıcının girdiği cihaz/zone adları ve kanıt kayıtları çevrilmez.
 
 ---
@@ -414,6 +454,8 @@ python -m scripts.manage discovery-demo
 | `PORTATLAS_SECRET_KEY` | `data/secret.key` | Fernet biçiminde ana anahtar |
 | `PORTATLAS_SCHEDULER` | `true` | Otomatik switch taramasını çalıştırır |
 | `PORTATLAS_SECURE_COOKIE` | `false` | HTTPS arkasında `true` yapın |
+| `PORTATLAS_LLM_MODEL` | `gemma4:e2b` | Alarm yorumunda kullanılacak Ollama modeli |
+| `PORTATLAS_LLM_URL` | `http://127.0.0.1:11434` | Ollama adresi |
 | `PORTATLAS_PORT` | `8000` | Yerel başlatıcıların kullanacağı port |
 
 **Yedek:** `python -m scripts.manage backup --output yedek.db` (hedef yeni dosya olmalı; mevcut dosyanın üzerine yazmaz, yedeğin bütünlüğünü kontrol eder).
@@ -454,9 +496,9 @@ Ek olarak gerçek API cevaplarından 12 OT görünümünün HTML üretimi ve rol
 
 ```
 backend/
-  api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif)
-  services/       connections.py, queries.py, ot.py, discovery.py, scanner.py, scan_targets.py
-  db/             database.py, migrations/001–008 (SQL)
+  api/            routes.py (çekirdek), ot_routes.py (OT), discovery_routes.py (keşif), dos_routes.py (DoS), assistant_routes.py (sohbet)
+  services/       connections.py, queries.py, ot.py, discovery.py, scanner.py, scan_targets.py, dos.py, advisor.py, assistant.py
+  db/             database.py, migrations/001–010 (SQL)
   schemas.py, ot_schemas.py, discovery_schemas.py, security.py, errors.py, main.py
 collector/        portatlas_collector.py (SNMPv3 collector), örnek yapılandırma ve görüntü
 frontend/

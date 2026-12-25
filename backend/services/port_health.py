@@ -4,6 +4,7 @@ import json
 
 from backend.db.database import audit, now, rows
 from backend.errors import require
+from backend.services import dos
 
 ERRORS = ("fcs", "alignment", "in_errors", "out_errors", "in_discards", "out_discards")
 RX = ("rx_unicast", "rx_multicast", "rx_broadcast")
@@ -65,11 +66,14 @@ def record(db, run_id, switch_id, token_id, data):
                       and prior["token_id"] == token_id and prior["uplink"] == port.uplink)
         health = evaluate(counters, json.loads(prior["counters_json"]) if comparable else None,
                           stamp - prior["sampled_at"] if comparable else 0)
-        db.execute("""INSERT INTO port_observations(run_id,port_number,oper_status,uplink,port_id,
-            connection_id,sampled_at,counters_json,health_json,neighbor,vlan_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        traffic = dos.measure(db, entry["id"], connection, counters, prior if comparable else None,
+                              stamp - prior["sampled_at"] if comparable else 0)
+        observation = db.execute("""INSERT INTO port_observations(run_id,port_number,oper_status,uplink,port_id,
+            connection_id,sampled_at,counters_json,health_json,neighbor,vlan_json,traffic_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                    (run_id, port.number, port.oper_status, int(port.uplink), entry["id"], connection,
                     stamp, json.dumps(counters), json.dumps(health), port.neighbor,
-                    port.vlan.model_dump_json() if port.vlan else None))
+                    port.vlan.model_dump_json() if port.vlan else None, json.dumps(traffic))).lastrowid
+        dos.sync_alert(db, entry["id"], connection, observation, traffic, data.collected_at.isoformat())
 
 
 def unpack(row):

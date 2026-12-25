@@ -3,6 +3,11 @@
 .sidebar nav,.profile{flex-shrink:0}
 .port.health-critical,.port.health-warning{background:#fff1d7;border-color:#c97e14;color:#834511}
 .port.health-critical{background:#fce7e2;border-color:#c35b47;color:#982d21}
+/* PortAtlas'tan kapatılan port, doluluk ve sağlık renklerinin önüne geçer. */
+.port.admin-off{background:#b3372a;border-color:#8a2419;color:#fff}
+.port.admin-off .port-socket,.port.admin-off .port-socket:after{border-color:#8a2419}
+.badge.admin-off{background:#b3372a;color:#fff}
+.selected-port .admin-off-note{color:#982d21;font-weight:600}
 .net-panel{font-size:13px}
 .net-summary,.net-tools,.net-zoom,.net-node>div,#net-detail header,.net-port{display:flex;align-items:center;gap:10px}
 .net-summary{padding:16px 22px;flex-wrap:wrap;border-bottom:1px solid var(--border);color:#4c6872;gap:6px}

@@ -78,6 +78,11 @@ class PortCounters(Input):
     rx_unicast: HighCounter | None = None
     rx_multicast: HighCounter | None = None
     rx_broadcast: HighCounter | None = None
+    rx_octets: HighCounter | None = None
+    tx_octets: HighCounter | None = None
+    tx_unicast: HighCounter | None = None
+    tx_multicast: HighCounter | None = None
+    tx_broadcast: HighCounter | None = None
 
 
 class VlanMembership(Input):

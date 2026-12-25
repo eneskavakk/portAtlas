@@ -46,6 +46,12 @@ HEALTH_OIDS = {
     "rx_unicast": "1.3.6.1.2.1.31.1.1.1.7",
     "rx_multicast": "1.3.6.1.2.1.31.1.1.1.8",
     "rx_broadcast": "1.3.6.1.2.1.31.1.1.1.9",
+    # Trafik hızı ve DoS tespiti için IF-MIB 64 bit bayt ve giden paket sayaçları.
+    "rx_octets": "1.3.6.1.2.1.31.1.1.1.6",
+    "tx_octets": "1.3.6.1.2.1.31.1.1.1.10",
+    "tx_unicast": "1.3.6.1.2.1.31.1.1.1.11",
+    "tx_multicast": "1.3.6.1.2.1.31.1.1.1.12",
+    "tx_broadcast": "1.3.6.1.2.1.31.1.1.1.13",
     "uptime": "1.3.6.1.2.1.1.3",
 }
 OIDS.update(HEALTH_OIDS)

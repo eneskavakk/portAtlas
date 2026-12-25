@@ -100,7 +100,8 @@ function toolbar(switches, id, map, vlan) {
 }
 
 function matches(s,p,query,filter,map,vid=null) {
-  const observed = p.endpoints.length || p.neighbor || p.uplink;
+  // Sessiz cihazın MAC kaydı switch'te zaman aşımına uğrar; bağlantısı olan port yine de gösterilir.
+  const observed = p.endpoints.length || p.neighbor || p.uplink || p.oper_status==='up';
   if (vid!==null) {
     if(!p.vlan || (vid && !p.vlan.members.some(v=>v.id===vid)))return false;
   } else if (map && !(recorded(p) || observed || attention(p))) return false;
@@ -123,7 +124,7 @@ function branch(s,p,observedOnly,vid) {
   const seenElsewhere = single?.registered_port && single.registered_port!==p.id;
   const unknown = !p.uplink && macs.length<=4 && p.endpoints.some(d=>d.match==='unknown');
   const showRecord = recorded(p) && !observedOnly;
-  const node = showRecord ? p.asset_code : single?.asset_code || p.neighbor || single?.lldp_name || (p.uplink?'Uplink':macs[0]) || t('Kayıtsız port','Unregistered port');
+  const node = showRecord ? p.asset_code : single?.asset_code || p.neighbor || single?.lldp_name || (p.uplink?'Uplink':macs[0]) || (p.oper_status==='up'?t('Bağlı cihaz','Connected device'):t('Kayıtsız port','Unregistered port'));
   const trunkInfo = trunk && p.vlan.members.every(v=>v.tagged) ? t('Etiketli trafik','Tagged traffic') :
     t('Etiketsiz VLAN mevcut','Untagged VLAN present');
   const info = trunk ? (showRecord?p.interface_name:trunkInfo) :
@@ -135,7 +136,8 @@ function branch(s,p,observedOnly,vid) {
     mismatch ? t('Farklı MAC','Different MAC') :
     p.oper_status==='down'?t('Bağlantı yok','Down'):attention(p)?states[h.state]:'';
   const observed = trunk ? '' : p.uplink ? [p.neighbor,macs.length+' MAC'].filter(Boolean).join(' · ') :
-    p.endpoints.map(d=>[d.mac,d.ip].filter(Boolean).join(' · ')).join(', ') || p.neighbor;
+    p.endpoints.map(d=>[d.mac,d.ip].filter(Boolean).join(' · ')).join(', ') || p.neighbor ||
+    (!showRecord && p.oper_status==='up' ? t('Son taramada MAC görülmedi','No MAC seen in last scan') : '');
   return `<div class="net-branch ${vlan?'vlan-branch '+(trunk?'vlan-trunk':color):''} ${showRecord?'':'net-dashed'} ${warning?'net-caution':''}">
     <a class="net-wire" href="${route(s,p)}" title="${e(wireText)} · ${link(p)} · ${states[h.state]}">
       <b>Port ${title(p.number)}${vlan?' · '+(trunk?'Trunk':'Access'):''}</b><span>${e(wireText)}</span>

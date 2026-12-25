@@ -221,3 +221,11 @@ def test_passive_user_existing_session_is_denied(app,client):
     with closing_connection(app.state.db_path) as db:
         db.execute('UPDATE users SET active=0 WHERE id=1')
     assert client.get('/api/devices').status_code==401
+
+
+# CSV raporu arayüzün kayıtlı IP ve MAC bilgisini bağlantı listesinden alır.
+def test_connections_include_interface_addresses(app, client):
+    with closing_connection(app.state.db_path) as db:
+        expected = {r[0]: (r[1], r[2]) for r in db.execute("SELECT id,ip,mac FROM network_interfaces")}
+    listed = client.get("/api/connections").json()
+    assert listed and all((c["interface_ip"], c["interface_mac"]) == expected[c["interface_id"]] for c in listed)

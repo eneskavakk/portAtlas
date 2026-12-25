@@ -24,7 +24,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   if (!response.ok) {
     // Süresi bitmiş oturum bütün ekranlar için ortak olay üretir; backend hata mesajı seçilen dilde gösterilir.
     if (response.status === 401 && session) window.dispatchEvent(new CustomEvent('session-expired'));
-    const error = new Error(tr(data.message) || tr('İşlem tamamlanamadı.'));
+    // Tanınmayan uç, ekranın yeni ama çalışan sunucunun eski olduğunu gösterir.
+    const outdated = !data.message && [404, 405].includes(response.status);
+    const error = new Error(outdated ? tr('Sunucu eski sürümle çalışıyor. PortAtlas’ı kapatıp yeniden açın.') : tr(data.message) || tr('İşlem tamamlanamadı.'));
     error.fields = Object.fromEntries(Object.entries(data.field_errors || {}).map(([key, value]) => [key, tr(value)]));
     error.status = response.status;
     throw error;
